@@ -28,15 +28,17 @@ function errorText(error: unknown): string {
 
 export class Sandbox {
 	readonly #timeoutMs: number;
+	readonly #configured: ResolvedProvider[];
 	#runtime: Miniflare | undefined;
 	#providers: ResolvedProvider[] = [];
 
-	constructor(options: { timeoutMs?: number } = {}) {
+	constructor(options: { timeoutMs?: number; providers?: ResolvedProvider[] } = {}) {
 		this.#timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
+		this.#configured = options.providers ?? [];
 	}
 
 	execute = async (code: string, providers: ResolvedProvider[]): Promise<ExecuteResult> => {
-		this.#providers = providers;
+		this.#providers = [...this.#configured, ...providers];
 
 		try {
 			return await this.#dispatch(code);

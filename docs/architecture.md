@@ -13,12 +13,15 @@ no process, and reaches the outside world only through host capabilities.
    with oxfmt and returns it as `systemMessage` for the terminal. Display only —
    it never enters the model's context.
 3. **Over stdio** to the server process (`src/main.ts`, Node).
-4. **`codeMcpServer`** (Cloudflare's) owns the `code` tool. It discovered the
-   four capabilities from an inner MCP server, generated TypeScript declarations
-   from their JSON schemas, and spliced them into the description at
-   `{{types}}`. It calls `executor.execute(code, providers)`.
-5. **`Sandbox`** (`src/executor.ts`, ours) POSTs the code to a long-lived
-   Miniflare instance, which runs the `workerd` binary as a child process.
+4. **`codeMcpServer`** (Cloudflare's) owns the `code` tool. It discovered `sh`
+   from an inner MCP server, generated a TypeScript declaration from its JSON
+   schema, and spliced it into the description at `{{types}}`; the `state.*`
+   declarations beside it are Cloudflare's own `STATE_TYPES`. It calls
+   `executor.execute(code, providers)`.
+5. **`Sandbox`** (`src/executor.ts`, ours) prepends the providers it was
+   configured with — `state`, which `codeMcpServer` knows nothing about — and
+   POSTs the code to a long-lived Miniflare instance, which runs the `workerd`
+   binary as a child process.
 6. **The gateway** (`src/gateway.js`, bundled into `dist/`) runs inside workerd.
    It builds one stub per capability and hands them to Cloudflare's
    `DynamicWorkerExecutor`, which normalises the code and loads it into a fresh
@@ -39,7 +42,7 @@ inside it.
 | --- | --- |
 | `fetch("https://example.com")` | refused, "not permitted ... must use capabilities" |
 | `import("node:fs")` | `No such module "node:fs"` |
-| `codemode.readFile("/etc/shadow")` | `EACCES` — host permissions still apply |
+| `state.readFile({ path: "/etc/shadow" })` | `EACCES` — host permissions still apply |
 
 The last row matters most: the host is the final authority, so every capability
 is auditable in one place.
@@ -57,12 +60,15 @@ Measured on this machine, trivial body, 8 runs:
 
 | File | Lines | Role |
 | --- | --- | --- |
-| `src/executor.ts` | 94 | Miniflare lifecycle, capability bridge, timeout |
-| `src/capabilities.ts` | 68 | The four host functions as MCP tools |
+| `src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
+| `src/server.ts` | 116 | YAML rendering, the always-load flag, the image probe |
+| `src/executor.ts` | 96 | Miniflare lifecycle, capability bridge, timeout |
 | `src/preview.ts` | 59 | PreToolUse hook, formats code for the terminal |
-| `src/gateway.js` | 36 | Thin wrapper over `DynamicWorkerExecutor` |
-| `src/main.ts` | 15 | MCP entry point |
-| `src/describe.ts` | 15 | Prose around `{{types}}` and `{{example}}` |
+| `src/capabilities.ts` | 41 | `sh` as an MCP tool |
+| `src/gateway.js` | 37 | Thin wrapper over `DynamicWorkerExecutor` |
+| `src/state.ts` | 33 | `state.*` bound to the host disk |
+| `src/describe.ts` | 23 | Prose around `{{types}}` and `{{example}}` |
+| `src/main.ts` | 10 | MCP entry point |
 
 Everything else — code normalisation, the isolate, RPC dispatch, console
-capture, network isolation — is Cloudflare's.
+capture, network isolation, and the ~45 `state.*` operations — is Cloudflare's.

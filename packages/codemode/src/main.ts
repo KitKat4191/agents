@@ -1,15 +1,10 @@
 #!/usr/bin/env node
-import { codeMcpServer } from "@cloudflare/codemode/mcp";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
-import { capabilityServer } from "./capabilities.ts";
-import { description } from "./describe.ts";
 import { Sandbox } from "./executor.ts";
+import { codeServer } from "./server.ts";
+import { stateProvider } from "./state.ts";
 
-const server = await codeMcpServer({
-	server: capabilityServer(),
-	executor: new Sandbox(),
-	description,
-});
+const server = await codeServer(new Sandbox({ providers: [stateProvider()] }));
 
 await server.connect(new StdioServerTransport());

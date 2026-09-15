@@ -46,6 +46,20 @@ nothing to reach, nothing to authenticate.
 | Containers / gVisor | 200–1200 ms per execution. Disqualified on latency |
 | Bun as the runtime | Miniflare is a Node library; Bun support was verified only by experiment with no upstream statement. Removed that assumption |
 
+## Why `state.*` rather than hand-written file capabilities
+
+`@cloudflare/shell` is the filesystem half of codemode. Its `FileSystem` interface
+is 19 methods of thin `node:fs` wrappers and is documented as runtime-neutral, but
+both implementations Cloudflare ships are virtual — in-memory, and a SQLite-backed
+`Workspace`. `NodeFileSystem` (`src/node-fs.ts`) is the missing one, and it is the
+whole of the work: three hand-written file capabilities became ~45 of theirs —
+search, glob, diff, JSON queries, transactional multi-file edits — each running in
+the Node host under the same operating-system permissions as before.
+
+What it costs: the `code` tool description is now ~12 KB, of which 10.7 KB is
+Cloudflare's `STATE_TYPES` pasted in whole. That is a fixed toll on every context,
+paid to stop the model spending turns and tokens driving `sh` pipelines instead.
+
 ## Why `sh` exists, and what it costs
 
 Exposing a shell reopens most of what the isolate closes: a command can do
@@ -54,13 +68,15 @@ it. What is gained is not confinement but a single auditable chokepoint, plus
 the auto-mode classifier still reading the code. This is the honest limit of the
 design.
 
-`@cloudflare/shell` is the path to shrinking it — see `roadmap.md`.
+`state.*` shrank it: no file is read, searched or rewritten through a shell any
+more. What still needs one — builds, package managers, git — is what `roadmap.md`
+works through next.
 
 ## Why the export-statement idea was dropped
 
 Workerd forbids asynchronous I/O in module global scope, and a module's top
 level *is* global scope. Export statements can only appear at the top level.
-So `export default await codemode.readFile(...)` is unreachable by construction.
+So `export default await state.readFile(...)` is unreachable by construction.
 
 Cloudflare's `normalizeCode` unwraps `export default` only when it is the entire
 module; any preceding statement leaves an illegal `export` inside an arrow

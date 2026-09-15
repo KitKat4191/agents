@@ -1,43 +1,26 @@
 # Roadmap
 
-## Next: `@cloudflare/shell`
+## Next: `git.*` without a shell
 
-The biggest open win. It is the filesystem half to codemode's execution half —
-their words: *"`@cloudflare/codemode`: executes sandboxed JavaScript that
-orchestrates tools. `@cloudflare/shell`: provides filesystem backends and
-`stateTools()` ToolProvider for codemode."*
+`@cloudflare/shell` ships `gitToolsFromFs(filesystem, options)` — a ToolProvider
+over isomorphic-git covering `init`, `clone`, `status`, `add`, `rm`, `commit`,
+`log`, `branch`, `checkout`, `fetch`, `pull`, `push`, `diff` and `remote`. It
+takes the same `FileSystem` `state.*` already runs on, so `NodeFileSystem` is the
+only argument it needs, and its entry point imports no `cloudflare:workers` — none
+of the workaround in `src/state.ts` applies.
 
-`stateTools(fs)` is a ready-made ToolProvider exposing ~30 operations as
-`state.*`, with type declarations generated for the prompt. Their own
-translation table maps them onto the tools that were denied:
+**What to settle first, because neither is a detail:**
 
-| Denied tool | `state` equivalent |
-| --- | --- |
-| Read | `readFile`, `readJson` |
-| Write | `writeFile`, `writeJson` |
-| Edit | `replaceInFile`, `replaceInFiles`, `updateJson` |
-| Grep | `searchText`, `searchFiles` |
-| Glob | `glob`, `find`, `walkTree` |
+- **Commits would be unsigned.** Their `commit` passes `fs`, `dir`, `message` and
+  `author` to isomorphic-git and nothing else — there is no signing callback to
+  hand the 1Password SSH agent. Every commit made this way bypasses signing.
+- **It is a new outbound channel.** `clone`, `fetch`, `pull` and `push` make HTTP
+  requests from the Node host, which nothing in the isolate boundary constrains.
+  The auth token would live in host code, never in the sandbox — that part is
+  Cloudflare's design and it holds — but the network reach is real and new.
 
-Plus `diff`, `hashFile`, archives, and `git.*` through isomorphic-git — git with
-no shell at all.
-
-**The work:** their two `FileSystem` implementations are virtual (in-memory, or
-SQLite+R2 `Workspace`). Neither touches real disk. The interface is documented
-as runtime-neutral and is **19 methods**, all thin wrappers over `node:fs` and
-`fs.glob`: `readFile`, `readFileBytes`, `writeFile`, `writeFileBytes`,
-`appendFile`, `exists`, `stat`, `lstat`, `mkdir`, `readdir`,
-`readdirWithFileTypes`, `rm`, `cp`, `mv`, `symlink`, `readlink`, `realpath`,
-`resolvePath`, `glob`. Write a `NodeFileSystem`, wrap it in
-`FileSystemStateBackend`, pass `stateTools()` as a second provider.
-
-Their design goals already state *"coarse host-side operations like `glob()` and
-`diff()` to avoid chatty RPC"* — the same concern, solved at the right layer.
-
-Payoff: four hand-written capabilities become ~30 of theirs, and `sh` shrinks
-from load-bearing to a fallback.
-
-Caveats: experimental at 0.4.3, and it is explicitly *"not a bash interpreter"*.
+Read-only `status`, `log` and `diff` carry neither problem and are worth having on
+their own.
 
 ## Smaller open items
 
@@ -51,5 +34,7 @@ Caveats: experimental at 0.4.3, and it is explicitly *"not a bash interpreter"*.
   present on this machine: unprivileged user namespaces, Landlock ABI 7,
   seccomp. Absent: `bwrap`, `nsjail`, `firejail`, `podman`; `docker` is a broken
   Windows shim.
-- **Upstream report.** `normalizeCode` is documented as a standalone import but
-  is trapped behind a Worker-only entry. Worth filing.
+- **Upstream report.** Two entry points are reachable only from inside a Worker
+  although nothing in them needs one: `normalizeCode` from `@cloudflare/codemode`,
+  and `stateToolsFromBackend` from `@cloudflare/shell/workers`. One issue covers
+  both. Worth filing.

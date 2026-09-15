@@ -6,16 +6,18 @@ Tooling that gives a coding agent a smaller, sharper surface to work through.
 
 An MCP server exposing a single `code` tool. The agent writes JavaScript instead
 of making a tool call per step; the code runs in a sandboxed V8 isolate with no
-filesystem, no network and no process, reaching the host only through four
-audited capabilities.
+filesystem, no network and no process, reaching the host only through one audited
+surface: `state.*` for the filesystem, `codemode.sh` for everything else.
 
 ```sh
 pnpm install && pnpm run build && pnpm run test
 ```
 
-Built on Cloudflare's [`@cloudflare/codemode`](https://www.npmjs.com/package/@cloudflare/codemode)
-running inside a local [`workerd`](https://github.com/cloudflare/workerd) isolate
-driven by Miniflare. No Cloudflare account, no network, entirely local.
+Built on Cloudflare's [`@cloudflare/codemode`](https://www.npmjs.com/package/@cloudflare/codemode),
+running inside a local [`workerd`](https://github.com/cloudflare/workerd) isolate driven
+by Miniflare, and [`@cloudflare/shell`](https://www.npmjs.com/package/@cloudflare/shell),
+whose `state.*` stdlib runs on the host over an adapter for real disk. No Cloudflare
+account, no network, entirely local.
 
 ## Docs
 

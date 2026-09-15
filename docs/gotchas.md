@@ -15,7 +15,8 @@ Cloudflare renames capability names that collide with reserved words in other
 languages: `double` → `double_`, likewise `int`, `float`, `byte`. The sandbox
 then calls a name the dispatcher does not have, giving *"Tool 'double' not
 found"*. Cost an hour chasing a phantom concurrency bug because a test
-capability was called `double`. The four real names are safe.
+capability was called `double`. Checked against the 47 names now in use — `sh`
+plus Cloudflare's 46 `state.*` methods — and none of them is renamed.
 
 ## `normalizeCode` only unwraps a lone `export default`
 
@@ -29,6 +30,22 @@ lot in an arrow function, leaving illegal syntax.
 The README says `import { normalizeCode } from "@cloudflare/codemode"`, but that
 entry pulls `cloudflare:workers` and throws outside a Worker. It only works
 through a hashed internal chunk. Their packaging bug, not ours.
+
+## `@cloudflare/shell`'s ToolProvider entry is Worker-only too
+
+Same shape, one package over. `stateToolsFromBackend` lives in
+`@cloudflare/shell/workers`, which imports `@cloudflare/codemode`'s index for one
+base class, and that index imports `cloudflare:workers`. In Node: *"Only URLs with
+a scheme in: file, data, and node are supported by the default ESM loader. Received
+protocol 'cloudflare:'"*. `src/state.ts` registers a `node:module` resolve hook
+pointing the specifier at a data-URL module.
+
+Two things that cost a run each. The stand-in must export `WorkerEntrypoint` as well
+as `DurableObject` and `RpcTarget` — a second, differently hashed chunk imports it,
+and a missing export fails at link time with a `SyntaxError`, not where the import is
+written. And the hook has to be registered before the specifier is resolved, which
+static imports cannot do: ESM resolves the whole graph before evaluating any of it.
+Hence the two dynamic imports.
 
 ## `cpuMs` is a no-op locally
 
