@@ -25,7 +25,6 @@ export default {
 		const providers = Object.entries(names).map(([provider, methods]) => ({
 			name: provider,
 			fns: stubs(env, provider, methods),
-			positionalArgs: false,
 		}));
 
 		try {
