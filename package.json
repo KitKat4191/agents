@@ -1,0 +1,17 @@
+{
+	"name": "agents",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"build": "pnpm --recursive build",
+		"format": "oxfmt packages",
+		"lint": "oxlint",
+		"test": "pnpm --recursive test",
+		"typecheck": "pnpm --recursive typecheck"
+	},
+	"devDependencies": {
+		"oxfmt": "^0.68.0",
+		"oxlint": "^1.83.0",
+		"typescript": "7.0.2"
+	}
+}

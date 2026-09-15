@@ -1,0 +1,63 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "pedantic": "warn",
+    "style": "warn"
+  },
+  "rules": {
+    "eslint/func-style": [
+      "warn",
+      "declaration"
+    ],
+    "eslint/one-var": [
+      "warn",
+      "never"
+    ],
+    "eslint/curly": [
+      "warn",
+      "multi-line"
+    ],
+    "eslint/no-ternary": "off",
+    "eslint/sort-keys": "off",
+    "eslint/no-magic-numbers": [
+      "warn",
+      {
+        "ignore": [
+          0,
+          1,
+          2
+        ]
+      }
+    ],
+    "eslint/sort-imports": [
+      "warn",
+      {
+        "ignoreDeclarationSort": true
+      }
+    ],
+    "eslint/id-match": [
+      "warn",
+      "^[$_a-zA-Z][a-zA-Z0-9]*$",
+      {
+        "properties": false,
+        "onlyDeclarations": true
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": [
+        "**/*.test.ts"
+      ],
+      "rules": {
+        "eslint/no-magic-numbers": "off"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "**/node_modules/**",
+    "**/dist/**"
+  ]
+}
