@@ -1,6 +1,7 @@
 import { Miniflare } from "miniflare";
 
 const defaultTimeoutMs = 120_000;
+const backstopGraceMs = 30_000;
 const compatibilityDate = "2026-01-01";
 
 export interface ExecuteResult {
@@ -59,8 +60,8 @@ export class Sandbox {
 		);
 		const response = await this.#instance().dispatchFetch("http://sandbox/", {
 			method: "POST",
-			body: JSON.stringify({ code, names }),
-			signal: AbortSignal.timeout(this.#timeoutMs),
+			body: JSON.stringify({ code, names, timeoutMs: this.#timeoutMs }),
+			signal: AbortSignal.timeout(this.#timeoutMs + backstopGraceMs),
 		});
 
 		const body = await response.text();

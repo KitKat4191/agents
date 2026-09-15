@@ -186,3 +186,17 @@ test("reports a thrown error as a tool error", async () => {
 	assert.equal(isError, true);
 	assert.ok(String(text).includes("boom"));
 });
+
+test("enforces the configured timeout in the sandbox, leaving the runtime usable", async () => {
+	const impatient = new Sandbox({ timeoutMs: 2000 });
+
+	try {
+		assert.deepEqual(await impatient.execute("await new Promise(() => {});", []), {
+			error: "Execution timed out",
+			logs: [],
+		});
+		assert.deepEqual(await impatient.execute("7", []), { result: 7, logs: [] });
+	} finally {
+		await impatient.dispose();
+	}
+});

@@ -20,8 +20,8 @@ function stubs(env, provider, names) {
 
 export default {
 	async fetch(request, env) {
-		const { code, names } = await request.json();
-		const executor = new DynamicWorkerExecutor({ loader: env.LOADER });
+		const { code, names, timeoutMs } = await request.json();
+		const executor = new DynamicWorkerExecutor({ loader: env.LOADER, timeout: timeoutMs });
 		const providers = Object.entries(names).map(([provider, methods]) => ({
 			name: provider,
 			fns: stubs(env, provider, methods),
