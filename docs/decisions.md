@@ -56,9 +56,51 @@ whole of the work: three hand-written file capabilities became ~45 of theirs —
 search, glob, diff, JSON queries, transactional multi-file edits — each running in
 the Node host under the same operating-system permissions as before.
 
-What it costs: the `code` tool description is now ~12 KB, of which 10.7 KB is
-Cloudflare's `STATE_TYPES` pasted in whole. That is a fixed toll on every context,
-paid to stop the model spending turns and tokens driving `sh` pipelines instead.
+What it cost, until the declarations moved onto the sandbox filesystem: a ~12 KB
+tool description, of which 10.7 KB was Cloudflare's `STATE_TYPES` pasted in whole,
+on every context whether or not the tool was used.
+
+## Why there is a second filesystem, and why the docs live on it
+
+Anthropic, [Code execution with MCP](https://www.anthropic.com/engineering/code-execution-with-mcp):
+"Presenting tools as code on a filesystem allows models to read tool definitions
+on-demand, rather than reading them all up-front." Their file tree is a real
+directory of MCP servers; here it is one `code` tool, so the tree had to be built.
+
+`sandbox` is a second `state.*` — the same 46 operations, the same declarations —
+over `InMemoryFs` instead of the host disk. It costs one extra provider and no new
+mechanism. On it:
+
+    /node_modules/<module>/package.json   name, description, types
+    /node_modules/<module>/index.d.ts     every name the module exports
+    /workspace                            empty, writable, and never on the host disk
+
+The layout is Node's, because the agent already knows it: a bare specifier resolves
+to the directory of the same name, so `import { glob } from "state"` and
+`/node_modules/state/index.d.ts` are the same fact written twice. Discovery is
+`readdir`, and finding a signature is `searchFiles` — exploration is the API the
+agent already has, not a second one for documentation.
+
+The description is what is left once none of that has to be in it: 1.7 KB, down
+from ~12 KB. It carries the module rule, the shape of the filesystem, and five
+`sandbox` signatures — the minimum to read the rest, since you cannot `readFile`
+your way to `readFile`. Those five are quoted verbatim from `STATE_TYPES` and a test
+fails if they drift.
+
+Two things this buys beyond the tokens. Intermediate work has somewhere to go that
+is neither the host disk nor a context window, which is the same argument as the
+tool itself applied to its own scratch. And a declaration read into the sandbox can
+be filtered there, so asking what `replaceInFiles` takes costs three lines rather
+than 10.7 KB.
+
+The article's other suggestion, a `search_tools` tool, was rejected: it is a second
+tool to find before you can find anything, and Claude Code defers MCP tools behind
+tool search unless they mark themselves always-loaded. One always-loaded tool that
+documents itself beats two.
+
+An earlier version put the declarations behind a `types()` export on each module.
+It worked, and it was one idea short: if the answer is a filesystem, exploring it
+should be `readdir` rather than a bespoke call.
 
 ## Why `sh` exists, and what it costs
 
@@ -72,17 +114,27 @@ design.
 more. What still needs one — builds, package managers, git — is what `roadmap.md`
 works through next.
 
-## Why the export-statement idea was dropped
+## Why the code is a module
 
-Workerd forbids asynchronous I/O in module global scope, and a module's top
-level *is* global scope. Export statements can only appear at the top level.
-So `export default await state.readFile(...)` is unreachable by construction.
+The alternative was Cloudflare's shape: a bare arrow function, with every
+capability a global the sandbox defines before the body runs. Ordinary JavaScript
+declares what it uses, and `import { glob } from "state"` says where `glob` came
+from where `glob(...)` alone does not. It also names the boundary: two modules are
+the whole channel out of the isolate, and the import list is the audit.
 
-Cloudflare's `normalizeCode` unwraps `export default` only when it is the entire
-module; any preceding statement leaves an illegal `export` inside an arrow
-function. Supporting the full form would need an acorn rewrite of every export
-into an assignment. Judged not worth it — a single `return` of an object covers
-the same ground.
+The cost is that `DynamicWorkerExecutor` had to go. It inlines the code into a
+method body, so a top-level `import` is a syntax error there by construction;
+`normalizeCode` compounds it by wrapping any module with more than one statement
+in an arrow function. The gateway calls the Worker Loader itself instead, which
+is ~40 lines more than the wrapper it replaced and puts `globalOutbound`, the
+compatibility date, the console capture and the timeout in our hands.
+
+`export default await state.readFile(...)` is still unreachable, and always will
+be: workerd forbids asynchronous I/O in module global scope, and a module's top
+level *is* global scope. Deferring the module behind a dynamic `import()` inside
+the handler does not help — tested, same refusal. So the module exports a function
+and the work happens inside it. A top-level `await` is refused by `src/module.ts`
+before workerd can answer with `Failed to start Worker:`.
 
 ## Security posture
 

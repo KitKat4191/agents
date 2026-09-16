@@ -7,29 +7,63 @@ Each of these cost real time. All verified by running them.
 A module's top level counts as global scope, and capability calls are network
 calls under the hood. Error: *"Disallowed operation called within global scope.
 Asynchronous I/O ... not allowed within global scope."* Everything must run
-inside a handler. This is why the code body is wrapped in a function.
+inside a handler. This is why the module exports a function rather than doing the
+work at its top level.
 
-## `sanitizeToolName` appends an underscore to some names
+## A capability method is now an export name, so it must be an identifier
 
-Cloudflare renames capability names that collide with reserved words in other
-languages: `double` → `double_`, likewise `int`, `float`, `byte`. The sandbox
-then calls a name the dispatcher does not have, giving *"Tool 'double' not
-found"*. Cost an hour chasing a phantom concurrency bug because a test
-capability was called `double`. Checked against the 47 names now in use — `sh`
-plus Cloudflare's 46 `state.*` methods — and none of them is renamed.
+`state.*` methods reach the sandbox as `export const <name> = ...`, so a name that
+is not a valid JavaScript identifier cannot be exported at all; the gateway skips
+those rather than emit a module that will not parse. Checked against the 47 names
+in use — `sh` plus Cloudflare's 46 `state.*` methods — and every one is a plain
+camelCase identifier.
 
-## `normalizeCode` only unwraps a lone `export default`
+The older hazard here was Cloudflare's `sanitizeToolName`, which renames names that
+collide with reserved words in other languages: `double` → `double_`, likewise
+`int`, `float`, `byte`. The sandbox then called a name the dispatcher did not have,
+giving *"Tool 'double' not found"* — an hour lost to a phantom concurrency bug
+because a test capability was called `double`. That path went with
+`DynamicWorkerExecutor`; names now pass through untouched.
 
-Handles: markdown fences, bare final expression, single named function
-declaration, `export default <expr>` as the whole module, plain arrow function.
-Does **not** handle any `export` preceded by another statement — it wraps the
-lot in an arrow function, leaving illegal syntax.
+## A Worker Loader module name must end in `.js`, or carry its type
 
-## `normalizeCode` is documented but unreachable
+`modules: { state: "export const glob = ..." }` is refused with *"Module name must
+end with '.js' or '.py' (or the content must be an object indicating the type
+explicitly)"*. The object form is `{ js: source }` — not `{ esModule: source }`,
+which fails differently: *"Each module must contain exactly one of 'js', 'cjs',
+'text', 'data', 'json', 'py', or 'wasm'"*. Bare capability names like `state` only
+work because every module is written in the object form.
 
-The README says `import { normalizeCode } from "@cloudflare/codemode"`, but that
-entry pulls `cloudflare:workers` and throws outside a Worker. It only works
-through a hashed internal chunk. Their packaging bug, not ours.
+## Every load failure is the same four words
+
+A syntax error, an unknown specifier, an export that does not exist, a top-level
+`await` — workerd reports all of them as `Failed to start Worker:` and nothing
+else. No line, no name, no cause. `src/module.ts` parses the module with acorn and
+names each of those faults before the loader ever sees it; without that pass the
+tool is close to unusable when the model gets something slightly wrong.
+
+## Top-level `await` cannot be rescued by a dynamic import
+
+Module top level is global scope, so a capability call there is refused. Moving
+the agent's module behind `await import("./main.js")` *inside* the handler looks
+like it should fix that, and does not: *"Disallowed operation called within global
+scope"* again, evaluated lazily or not. Tested both ways.
+
+## `node:fs` appears in the sandbox at compatibility date 2025-12-01
+
+With `nodejs_compat`, `import("node:fs")` answers *"No such module"* at 2025-06-01
+and 2025-09-01, and returns a working module from 2025-12-01 on. The inner worker
+is loaded with no `nodejs_compat` at all, which closes it at every date — but the
+flag is one line away from being added back for something that looks harmless, so
+the isolation test exists to catch that.
+
+## `codeMcpServer` hands out its generated types only through the description
+
+It builds a TypeScript declaration from the inner MCP server's tools and returns it
+nowhere — the single exit is `description.replace("{{types}}", types)`. To file those
+declarations on the sandbox filesystem instead, pass `"{{types}}"` as the whole
+description, read the registered tool's `description` back, then `update()` it to the
+real one. Their generator, no reimplementation, one odd-looking argument.
 
 ## `@cloudflare/shell`'s ToolProvider entry is Worker-only too
 
@@ -37,7 +71,7 @@ Same shape, one package over. `stateToolsFromBackend` lives in
 `@cloudflare/shell/workers`, which imports `@cloudflare/codemode`'s index for one
 base class, and that index imports `cloudflare:workers`. In Node: *"Only URLs with
 a scheme in: file, data, and node are supported by the default ESM loader. Received
-protocol 'cloudflare:'"*. `src/state.ts` registers a `node:module` resolve hook
+protocol 'cloudflare:'"*. `src/filesystems.ts` registers a `node:module` resolve hook
 pointing the specifier at a data-URL module.
 
 Two things that cost a run each. The stand-in must export `WorkerEntrypoint` as well

@@ -4,10 +4,12 @@ Tooling that gives a coding agent a smaller, sharper surface to work through.
 
 ## `packages/codemode`
 
-An MCP server exposing a single `code` tool. The agent writes JavaScript instead
-of making a tool call per step; the code runs in a sandboxed V8 isolate with no
-filesystem, no network and no process, reaching the host only through one audited
-surface: `state.*` for the filesystem, `codemode.sh` for everything else.
+An MCP server exposing a single `code` tool. The agent writes an ES module instead
+of making a tool call per step; it runs in a sandboxed V8 isolate with no network
+and no process, reaching the host only through what it imports: `state` for the
+host filesystem, `codemode` for a shell. A third module, `sandbox`, is a filesystem
+of its own — scratch space the host never sees, and where every module's
+declarations are filed under `/node_modules` for the agent to read on demand.
 
 ```sh
 pnpm install && pnpm run build && pnpm run test

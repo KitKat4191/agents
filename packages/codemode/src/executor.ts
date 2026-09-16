@@ -1,5 +1,7 @@
 import { Miniflare } from "miniflare";
 
+import { prepare } from "./module.ts";
+
 const defaultTimeoutMs = 120_000;
 const backstopGraceMs = 30_000;
 const compatibilityDate = "2026-01-01";
@@ -41,8 +43,15 @@ export class Sandbox {
 	execute = async (code: string, providers: ResolvedProvider[]): Promise<ExecuteResult> => {
 		this.#providers = [...this.#configured, ...providers];
 
+		const names = Object.fromEntries(
+			this.#providers.map((provider) => [provider.name, Object.keys(provider.fns)]),
+		);
+		const prepared = prepare(code, names);
+
+		if ("error" in prepared) return { result: undefined, error: prepared.error };
+
 		try {
-			return await this.#dispatch(code);
+			return await this.#dispatch(prepared.source, names);
 		} catch (error) {
 			await this.dispose();
 			return { result: undefined, error: errorText(error) };
@@ -54,10 +63,7 @@ export class Sandbox {
 		this.#runtime = undefined;
 	}
 
-	async #dispatch(code: string): Promise<ExecuteResult> {
-		const names = Object.fromEntries(
-			this.#providers.map((provider) => [provider.name, Object.keys(provider.fns)]),
-		);
+	async #dispatch(code: string, names: Record<string, string[]>): Promise<ExecuteResult> {
 		const response = await this.#instance().dispatchFetch("http://sandbox/", {
 			method: "POST",
 			body: JSON.stringify({ code, names, timeoutMs: this.#timeoutMs }),

@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import { capabilityServer } from "./capabilities.ts";
 import { description } from "./describe.ts";
+import { publish } from "./filesystems.ts";
 import type { Sandbox } from "./executor.ts";
 
 interface ToolResult {
@@ -17,7 +18,13 @@ type Handler = (...args: never[]) => Promise<ToolResult>;
 
 interface RegisteredTool {
 	handler: Handler;
-	update: (patch: { _meta?: Record<string, unknown>; callback?: Handler }) => void;
+	description?: string;
+	update: (patch: {
+		description?: string;
+		_meta?: Record<string, unknown>;
+		paramsSchema?: Record<string, z.ZodType>;
+		callback?: Handler;
+	}) => void;
 }
 
 interface Registry {
@@ -85,17 +92,32 @@ function registerImageProbe(server: McpServer) {
 }
 
 export async function codeServer(executor: Sandbox): Promise<McpServer> {
-	const server = await codeMcpServer({ server: capabilityServer(), executor, description });
+	/*
+	 * Cloudflare's codeMcpServer hands its generated declarations out only by substituting
+	 * them into the description, so ask it for those alone, file them on the sandbox
+	 * filesystem, and put the real description back below.
+	 */
+	const server = await codeMcpServer({ server: capabilityServer(), executor, description: "{{types}}" });
 	const tool = (server as unknown as Registry)._registeredTools.code;
 
 	if (!tool) return server;
 
+	await publish({
+		name: "codemode",
+		description: "A shell on the host, for what the two filesystems cannot do.",
+		types: tool.description ?? "",
+	});
+
 	const inner = tool.handler;
 
 	tool.update({
+		description,
 		// Claude Code defers MCP tools behind tool search unless a tool marks itself always-loaded.
 		// <https://code.claude.com/docs/en/mcp>
 		_meta: { "anthropic/alwaysLoad": true },
+		paramsSchema: {
+			code: z.string().describe("An ES module whose default export is the function to run"),
+		},
 		callback: async (...args) => {
 			const result = await inner(...args);
 
