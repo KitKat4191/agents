@@ -9,9 +9,7 @@ no process, and reaches the outside world only through host capabilities.
 1. **Agent emits** `mcp__codemode__code` with a `code` string.
 2. **Claude Code checks it.** The auto-mode classifier reads the code text and
    applies the user's `hard_deny` rules (verified: an `rm` inside the code is
-   blocked). A `PreToolUse` hook then runs `preview.ts`, which formats the code
-   with oxfmt and returns it as `systemMessage` for the terminal. Display only —
-   it never enters the model's context.
+   blocked).
 3. **Over stdio** to the server process (`src/main.ts`, Node).
 4. **`codeMcpServer`** (Cloudflare's) owns the `code` tool. It discovered `sh`
    from an inner MCP server, generated a TypeScript declaration from its JSON
@@ -63,7 +61,6 @@ Measured on this machine, trivial body, 8 runs:
 | `src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
 | `src/server.ts` | 116 | YAML rendering, the always-load flag, the image probe |
 | `src/executor.ts` | 96 | Miniflare lifecycle, capability bridge, timeout |
-| `src/preview.ts` | 59 | PreToolUse hook, formats code for the terminal |
 | `src/capabilities.ts` | 41 | `sh` as an MCP tool |
 | `src/gateway.js` | 37 | Thin wrapper over `DynamicWorkerExecutor` |
 | `src/state.ts` | 33 | `state.*` bound to the host disk |

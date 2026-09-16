@@ -27,25 +27,11 @@ claude mcp add-json --scope user codemode \
   '{"type":"stdio","command":"node","args":["/home/aries/agents/packages/codemode/src/main.ts"]}'
 ```
 
-Tool id is `mcp__codemode__code`. Changing the server name changes the tool id,
-which breaks the hook matcher below. Reusing a name can also serve a **stale
+Tool id is `mcp__codemode__code`. Reusing a server name can serve a **stale
 cached tool description** — the server was correct while Claude Code showed
 text from several iterations earlier.
 
-## The preview hook
-
-In `~/.config/lnk/.claude/settings.json`:
-
-```json
-{ "hooks": { "PreToolUse": [{
-  "matcher": "mcp__codemode__code",
-  "hooks": [{ "type": "command",
-              "command": "node /home/aries/agents/packages/codemode/src/preview.ts" }]
-}] } }
-```
-
-Hook script edits are live immediately; settings edits and MCP server changes
-need a restart.
+Settings edits and MCP server changes need a restart.
 
 ## Denied tools
 
@@ -62,11 +48,6 @@ others.
 If the MCP server fails to start, there is no way to execute anything,
 **including editing the settings that would undo it**. The escape hatch is the
 user editing `~/.config/lnk/.claude/settings.json` by hand.
-
-This nearly happened once: a debugging leftover in `preview.ts` returned
-`updatedInput`, which rewrote the code being executed into invalid syntax on
-every call. Recovery was possible only because a function declaration survived
-the mangling. **Never return `updatedInput` from the preview hook.**
 
 ## Related state elsewhere
 
