@@ -1,0 +1,4 @@
+{
+	"description": "Registers the `code` tool and serves it from the sandbox daemon, answering every capability call the sandboxed code makes with $.fs and $.process",
+	"modules": ["./register.ts"]
+}

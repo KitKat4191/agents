@@ -61,7 +61,16 @@
         "**/*.test.ts"
       ],
       "rules": {
-        "eslint/no-magic-numbers": "off"
+        "eslint/no-magic-numbers": "off",
+        "eslint/max-lines-per-function": "off"
+      }
+    },
+    {
+      "files": [
+        "**/plugin/**/*.ts"
+      ],
+      "rules": {
+        "eslint/id-length": "off"
       }
     }
   ],

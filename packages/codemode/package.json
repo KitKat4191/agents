@@ -4,8 +4,8 @@
 	"bin": "./src/main.ts",
 	"type": "module",
 	"scripts": {
-		"test": "pnpm run build && node --test src/*.test.ts",
-		"typecheck": "tsc -p tsconfig.json",
+		"test": "pnpm run build && node --test src/*.test.ts && CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin test plugin",
+		"typecheck": "tsc -p tsconfig.json && tsc -p plugin/hooks/tsconfig.json",
 		"build": "esbuild src/gateway.js --bundle --format=esm --conditions=workerd --external:cloudflare:workers --outfile=dist/gateway.js"
 	},
 	"dependencies": {
