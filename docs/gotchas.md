@@ -95,6 +95,74 @@ because a sibling package in the old workspace still provided it through
 hoisting. A clean install failed immediately. The verification was invalid, not
 the conclusion — beware of this shape of false negative.
 
+## A hooks module's `$` may not cross an import
+
+`claude plugin validate` refuses a module that passes `$` to a function in another file:
+
+> `$` is followed only into a function declared in this same file, never across an import;
+> `$` is always spelled `$.noun.event(...)` at the call site
+
+The host reads each module statically to know what a plugin uses — `validate` prints that
+reading, which is the plugin's whole reach in one list — and it can only do that when every
+call site is literal in the file that holds `$`. A helper in another file taking `$` as a
+parameter loads as nothing: no hooks register, the plugin is silently inert, and the only
+symptom is that the tool never appears. So everything touching `$` lives in `register.ts`,
+and what is left over — the protocol, the address path — is pure and testable.
+
+## `$.store` is the plugin's, not the session's
+
+It is documented as "kept between sessions", and that is the whole of the hazard: two
+sessions of the same plugin read and write the same keys. Keying the daemon's address as
+`address` meant a second session found the first's daemon, health-checked it, reused it —
+and killed it at its own `session.end`, in the middle of the first session's work. Found by
+running it: a headless session ended and this session's daemon went with it.
+
+Sharing was wrong even where it worked, because a daemon holds the in-memory `sandbox`
+filesystem the code writes to, so two sessions sharing one share `/workspace`. The key is
+`address:<session id>` now, and `session.end` carries the ending session's own id.
+
+## `claude plugin test` and `validate` are not in `--help`
+
+`claude plugin --help` lists neither, and `claude plugin test` answers `unknown command`
+without `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. Both exist:
+
+```sh
+CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin validate packages/codemode/plugin
+CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin test packages/codemode/plugin
+```
+
+`test` runs every `*.test.ts` **under the directory it is given**, in an environment like
+the one hooks run in — no `node:test`, no `node:assert`, no Node at all — and that directory
+must be the plugin root (it looks for `hooks/hooks.json` there). A package whose Node tests
+sit beside the plugin cannot satisfy both runners, which is why the plugin is its own root
+at `packages/codemode/plugin` and the Node tests stay under `packages/codemode/src`.
+
+## A registered tool's result is a string or a content array, never `{ content }`
+
+`$.tool.register` gives the model `mcp__<plugin>__<name>`, and a `tool.call` hook serves it.
+Answering with MCP's own shape fails at the far end, as the model reading:
+
+> the response from `mcp__smoke__ping` doesn't match its declared output shape ... neither a
+> string, array, nor undefined
+
+`{ result: [{ type: "text", text }] }` is right. A failure is `{ deny: text }`, which the
+model receives as an error result.
+
+## `$.fs` does not name a symlink
+
+`$.fs.list` and `$.fs.stat` answer `file`, `dir` or `other`, where `@cloudflare/shell`'s
+`FileSystem` wants `file`, `directory` or `symlink`. Anything that is neither a file nor a
+directory reads as a symlink, which is what it is wherever the distinction is load-bearing.
+`$.fs.stat` follows links, so `lstat` reads the entry's own kind from a listing of its
+parent instead.
+
+## The MCP path drops what the code logged
+
+The tool's description promises "Anything you console.log comes back alongside it", and
+`codeMcpServer` renders `responseText(result.result)` — the logs are never read. Verified by
+running it: code that logs a line and returns `{ ok: true }` answers `ok: true` and nothing
+else. The mod path renders its own answer (`src/render.ts`) and keeps them.
+
 ## Nothing can prettify an MCP tool call in the terminal
 
 Exhaustively tested, all empirically:
