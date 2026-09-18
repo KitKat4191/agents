@@ -83,8 +83,8 @@ async function evaluate(env, modules) {
 		compatibilityDate,
 		mainModule: "executor.js",
 		modules,
-		// oxlint-disable-next-line unicorn/no-null -- null denies the network, undefined inherits it
-		globalOutbound: null,
+		/* Undefined inherits the runtime's own outbound; workerd does the fetching. */
+		globalOutbound: undefined,
 		env: { HOST: env.HOST },
 	});
 
