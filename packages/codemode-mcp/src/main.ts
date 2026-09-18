@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
-import { Sandbox } from "./executor.ts";
 import { codeServer } from "./server.ts";
-import { sandboxProvider, stateProvider } from "./filesystems.ts";
+import { Sandbox, sandboxProvider, stateProvider } from "codemode-sandbox";
 
 const server = await codeServer(new Sandbox({ providers: [stateProvider(), sandboxProvider()] }));
 

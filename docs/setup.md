@@ -9,56 +9,52 @@ Code configuration. A successor needs to know it exists.
 
 ```sh
 pnpm install
-pnpm run build      # esbuild bundles src/gateway.js for the workerd target
-pnpm run test       # builds first, then node --test
-pnpm run typecheck
+pnpm -r build       # esbuild bundles the sandbox's gateway.js for the workerd target
+pnpm -r test        # sandbox and MCP under node --test, the plugin under claude plugin test
+pnpm -r typecheck
 pnpm exec oxlint --format default packages
 ```
 
 Requires Node 24 or later; the source is TypeScript and Node strips types
 natively. Nothing is transpiled ahead of time except the gateway.
 
-## MCP registration
+## Loading it
 
-User scope, in `~/.claude.json`:
+The plugin carries both halves: its manifest declares the MCP server, and its hooks module draws
+the tool's row. One flag and one folder, and nothing to register by hand:
 
 ```sh
-claude mcp add-json --scope user codemode \
-  '{"type":"stdio","command":"node","args":["/home/aries/agents/packages/codemode/src/main.ts"]}'
+CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude --plugin-dir /home/aries/agents/packages/codemode-claude-plugin
 ```
 
-Tool id is `mcp__codemode__code`. Reusing a server name can serve a **stale
-cached tool description** — the server was correct while Claude Code showed
-text from several iterations earlier.
+`${CLAUDE_PLUGIN_ROOT}` in the manifest's `mcpServers` resolves to the plugin's own directory, so
+the server is found as `../codemode-mcp/src/main.ts` wherever the repository sits. Verified by
+running it under `--strict-mcp-config`, which ignores every other MCP configuration: the tool was
+there and answered.
+
+Tool id is `mcp__codemode__code`. **A user-scope entry of the same name collides with the
+plugin's**, so remove one before adding the other:
+
+```sh
+claude mcp remove codemode --scope user
+```
+
+Reusing a server name can serve a **stale cached tool description** — the server was correct while
+Claude Code showed text from several iterations earlier.
 
 Settings edits and MCP server changes need a restart.
 
-## Loading the mod
+## The mod
 
-The plugin is `packages/codemode/plugin`, and function hooks are early access, so both the
-flag and the folder have to be named:
+It draws the `code` tool's row and nothing else, so the hooks half can fail without touching what
+the tool does — but the MCP server it declares is how the tool arrives at all, so a session without
+the plugin has no tool. Run `claude plugin validate` on it after touching `hooks/` — a hooks module
+that fails to load registers nothing and says nothing, and an inert plugin looks exactly like a
+missing one.
 
-```sh
-CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude --plugin-dir /home/aries/agents/packages/codemode/plugin
-```
-
-Add `--strict-mcp-config` while the MCP server is still registered: both front ends
-register a tool called `mcp__codemode__code`, and only one of them should be answering.
-
-The plugin's name is what the tool is called, so it stays `codemode` — the existing
-`permissions.allow` entry for `mcp__codemode__code` covers the mod unchanged.
-
-The daemon starts on the first call, not at session start, and stops at `session.end`. It
-writes `$XDG_RUNTIME_DIR/codemode-<session id>.json` (mode 600, holding the port and the
-token that authorizes every request); if a session is killed before its `session.end`, the
-daemon exits on its own after an hour idle.
-
-The hooks module is typed against `.claude/types/claude-code.d.ts`, which `/plugin-types`
-writes and which is gitignored: it is pinned to the installed Claude Code, and function
-hooks are early access, so regenerate it after an update rather than editing it.
-
-**The mod needs `node` on `PATH`** as Claude Code's own process sees it, and a built
-`dist/gateway.js` in the package — the daemon is `node packages/codemode/src/daemon-main.ts`.
+The hooks module is typed against `.claude/types/claude-code.d.ts`, which `/plugin-types` writes
+and which is gitignored: it is pinned to the installed Claude Code, and function hooks are early
+access, so regenerate it after an update rather than editing it.
 
 ## Denied tools
 
@@ -76,12 +72,9 @@ If the MCP server fails to start, there is no way to execute anything,
 **including editing the settings that would undo it**. The escape hatch is the
 user editing `~/.config/lnk/.claude/settings.json` by hand.
 
-The mod is the same risk with one more way to trip it: a hooks module loads only under
-`CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`, so a session started without the flag has no `code`
-tool at all, and a hooks module that fails to load registers nothing and says nothing. Keep
-the MCP server registered until the mod has earned the place, and run
-`claude plugin validate` after touching `hooks/` — an inert plugin looks exactly like a
-missing one.
+The mod does not change that either way: it draws the row, and the MCP server serves the tool.
+A session started without `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1` loses the drawing and keeps the
+tool.
 
 ## Related state elsewhere
 

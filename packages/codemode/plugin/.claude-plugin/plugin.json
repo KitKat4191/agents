@@ -1,9 +1,0 @@
-{
-	"name": "codemode",
-	"version": "0.1.0",
-	"description": "One `code` tool: the agent writes an ES module, it runs in a sandboxed V8 isolate, and everything it does to the host crosses through $ as a call the engine can see.",
-	"author": {
-		"name": "Aries Clark",
-		"email": "me@ariesclark.com"
-	}
-}

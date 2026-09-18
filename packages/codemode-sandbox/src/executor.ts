@@ -79,10 +79,15 @@ export class Sandbox {
 	}
 
 	#instance(): Miniflare {
+		const gateway = new URL("../dist/gateway.js", import.meta.url).pathname;
+
 		this.#runtime ??= new Miniflare({
 			compatibilityDate,
 			modules: true,
-			scriptPath: new URL("../dist/gateway.js", import.meta.url).pathname,
+			scriptPath: gateway,
+			/* Workerd refuses a module path that climbs out of its own directory, and the
+			   bundle no longer sits under whoever is running. See docs/gotchas.md. */
+			modulesRoot: gateway.slice(0, gateway.lastIndexOf("/")),
 			workerLoaders: { LOADER: {} },
 			serviceBindings: { HOST: (request: Request) => this.#serve(request) },
 		});

@@ -1,0 +1,25 @@
+{
+	"name": "codemode-sandbox",
+	"private": true,
+	"type": "module",
+	"exports": {
+		".": "./src/index.ts"
+	},
+	"scripts": {
+		"build": "esbuild src/gateway.js --bundle --format=esm --conditions=workerd --external:cloudflare:workers --outfile=dist/gateway.js",
+		"test": "pnpm run build && node --test src/*.test.ts",
+		"typecheck": "tsc -p tsconfig.json"
+	},
+	"dependencies": {
+		"@cfworker/json-schema": "^4.1.1",
+		"@cloudflare/codemode": "0.5.2",
+		"@cloudflare/shell": "^0.4.3",
+		"acorn": "^8.18.0",
+		"miniflare": "4.20260625.0"
+	},
+	"devDependencies": {
+		"@types/node": "^26.5.1",
+		"esbuild": "^0.28.2",
+		"typescript": "7.0.2"
+	}
+}

@@ -1,0 +1,17 @@
+{
+	"name": "codemode",
+	"version": "0.1.0",
+	"description": "The `code` tool: the MCP server that runs it, and the row it draws in the transcript.",
+	"author": {
+		"name": "Aries Clark",
+		"email": "me@ariesclark.com"
+	},
+	"mcpServers": {
+		"codemode": {
+			"command": "node",
+			"args": [
+				"${CLAUDE_PLUGIN_ROOT}/../codemode-mcp/src/main.ts"
+			]
+		}
+	}
+}

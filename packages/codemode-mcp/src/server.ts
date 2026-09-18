@@ -7,8 +7,7 @@ import { z } from "zod";
 
 import { capabilityServer } from "./capabilities.ts";
 import { description } from "./describe.ts";
-import { publish } from "./filesystems.ts";
-import type { Sandbox } from "./executor.ts";
+import { type Sandbox, publish } from "codemode-sandbox";
 
 interface ToolResult {
 	content?: { type: string; text?: string }[];

@@ -1,7 +1,9 @@
 {
 	"compilerOptions": {
 		"target": "es2023",
-		"lib": ["es2023"],
+		"lib": [
+			"es2023"
+		],
 		"types": [],
 		"module": "esnext",
 		"moduleResolution": "bundler",
@@ -10,7 +12,13 @@
 		"noUncheckedIndexedAccess": true,
 		"noEmit": true,
 		"allowImportingTsExtensions": true,
-		"skipLibCheck": true
+		"skipLibCheck": true,
+		"jsx": "react",
+		"jsxFactory": "h",
+		"jsxFragmentFactory": "Fragment"
 	},
-	"include": [".", "../../../../.claude/types"]
+	"include": [
+		".",
+		"../../../.claude/types"
+	]
 }

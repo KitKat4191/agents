@@ -136,57 +136,42 @@ the handler does not help — tested, same refusal. So the module exports a func
 and the work happens inside it. A top-level `await` is refused by `src/module.ts`
 before workerd can answer with `Failed to start Worker:`.
 
-## Why the mod, and why a daemon under it
+## Why the mod draws and does not run
 
 Claude Code's function hooks ([anthropics/claude-code#91870](https://github.com/anthropics/claude-code/issues/91870))
-give a plugin `$`, and `$` is a plugin's only channel for side effects: every call on it
-is an event, so a hook above can see it, rewrite it or refuse it, and an administrator can
-withhold the noun entirely. Serving the sandbox's capabilities through `$` puts what the
-agent's code does back inside the engine, which is exactly what `sh` and `state.*` stepped
-outside of. The demonstration is a nine-line plugin that refuses `fs.write` outside the
-project: the sandboxed code's write is refused, the file never appears, and the code
-catches the refusal and carries on.
+give a plugin `$`, and `$` is its only channel for side effects: every call on it is an event a
+hook above can see, rewrite or refuse. That is a real property, and it is tempting to run the
+sandbox's capabilities through it so that every file the agent's code touches is an event. We
+built that, ran it, and took it out. What it cost, measured rather than guessed:
 
-A daemon rather than a hooks module doing the work, because the environment a hooks module
-runs in has no Node — `miniflare` cannot be imported there at all. A daemon rather than a
-process per call, because workerd's cold start is ~400 ms against ~10 ms warm.
+- **A second runtime and a protocol.** A hooks module has no Node — tested: no `process`, no
+  `Bun`, no `require`, no `WebAssembly`, no `node:` import static or dynamic — so Miniflare cannot
+  live there and the sandbox needs a process of its own. And `$` only ever initiates, so the
+  sandbox cannot call up: each capability call has to park and be carried out on a request the mod
+  makes. That is ~600 lines of broker, protocol and filesystem adapter.
+- **Ten times the latency on file-heavy work.** `searchFiles` over 14 files: 26 ms in-process
+  against 250 ms brokered, 73 crossings, one per step, because the stdlib awaits each call in turn.
+- **A guarantee weaker than it looks.** `sh` crosses as one `process.run` whose argv is
+  `["sh", "-c", "<whatever the model wrote>"]`. A policy hook on `fs.write` is routed around by
+  `sh("echo x > …")`. Every effect is visible; only the non-shell ones are judgeable.
+- **An unexplained failure.** Roughly one run in five failed with an `ENOENT` that no probe
+  explained: `$.fs` was healthy, the providers were wired correctly when observed, and it survived
+  changing the isolate naming and the whole protocol.
 
-`$` only goes one way, so the daemon cannot call the mod: the run suspends and each step
-hands up what it is waiting on. Two consequences worth naming. One run at a time, because
-the bridge out of workerd (`Sandbox#serve`) carries no run id and two runs could not be
-told apart. And a step answers `waiting` when there is nothing yet, rather than holding a
-request open for the length of a run.
+Two alternatives were built far enough to measure. **workerd alone**, with no Node at all, is a
+smaller stack — it deletes Miniflare, the `cloudflare:workers` shim and a process, and workerd's
+own runtime forbids host disk rather than us declining to reach it — and it ran the same workload
+at 84–108 ms, faster than the Node daemon. **Cap'n Web** over a custom transport removes the
+hand-rolled protocol entirely and works inside the hooks realm (a vendored 57 kB bundle, a real
+round trip). Neither is in the tree: the first still carried the unexplained failure, and the
+second was 3–4× slower than the protocol it replaced, for reasons in our transport rather than
+theirs.
 
-## Why six calls, at the `FileSystem` seam
+So the mod keeps the one job that needs a mod and nothing else can do: drawing the row. That is
+one hook and one call on `$`, and `claude plugin validate` prints both. The execution path is the
+MCP server, which was never the problem.
 
-`$.fs` has `read`, `write`, `list`, `exists` and `stat`, and `$.process` has `run`. The
-`state.*` stdlib has 46 operations and `@cloudflare/shell`'s `FileSystem` has 19 methods,
-so something has to decompose. Brokering at the stdlib's own level would mean
-reimplementing `searchFiles`, `replaceInFiles` and the edit plans in the mod; brokering at
-the `FileSystem` level means one adapter and the whole stdlib runs unchanged over it.
-
-So the mod answers six calls and nothing else, and the daemon decomposes into them. The
-operations `$.fs` has no member for — `mkdir`, `rm`, `cp`, `mv`, `symlink`, `readlink`,
-`realpath`, and anything with bytes in it — cross as `$.process.run` of the command that
-performs them, which is an event of its own and hookable as one. Bytes go through a
-redirection (`base64 < "$1"`) so no argument ever carries them.
-
-`glob` is the one that would have been pathological: walking with `$.fs.list` is a round
-trip per directory, and `**/*.ts` walks `node_modules`. It crosses as a single `find`
-instead, narrowed by an fnmatch pattern that is a superset of the glob, and matched exactly
-here with `node:path`'s `matchesGlob`. `find`'s output is printed with a sentinel after it,
-so output the host cut short is a failure that names the pattern rather than a short answer.
-
-## Rejected for the mod
-
-| Option | Why not |
-| --- | --- |
-| The mod calling the existing MCP server through `$.mcp.call` | A layer that adds nothing: the capabilities stay outside `$`, which is the whole point |
-| A process per call | ~400 ms of workerd cold start on every call |
-| `$.tool.call({ tool: "Bash" })` for `sh` | It runs the permission path — but this user denies `Bash`, so the sandbox's shell would be denied with it. `$.process.run` is the plugin's own noun and is hookable in its own right |
-| Serving `rm` as `trash` | Policy baked into a mechanism. Every one of these is a `process.run` event, so a hook can rewrite it where policy belongs |
-| Brokering the 46 `state.*` operations | The mod would reimplement Cloudflare's stdlib |
-| Keeping the sandbox's own `FileSystem` and brokering only the decision | The data would still reach the disk outside `$`, so an audit would be of intentions, not effects |
+The branch is `789de3a` if any of it is wanted back.
 
 ## Security posture
 

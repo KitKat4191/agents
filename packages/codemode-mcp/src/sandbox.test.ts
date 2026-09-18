@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Sandbox, sandboxProvider, stateProvider } from "codemode-sandbox";
 import assert from "node:assert/strict";
 import { access } from "node:fs/promises";
 import { after, test } from "node:test";
@@ -7,8 +8,6 @@ import { after, test } from "node:test";
 import { STATE_TYPES as stateTypes } from "@cloudflare/shell";
 import YAML from "yaml";
 
-import { Sandbox } from "./executor.ts";
-import { sandboxProvider, stateProvider } from "./filesystems.ts";
 import { codeServer } from "./server.ts";
 
 const sandbox = new Sandbox({ timeoutMs: 30_000, providers: [stateProvider(), sandboxProvider()] });
@@ -61,6 +60,46 @@ export default async function () {
 	const parsed = YAML.parse(text) as { length: number; tail: string };
 	assert.equal(parsed.tail, stateTypes.slice(-40));
 	assert.equal(parsed.length > stateTypes.length, true);
+});
+
+test("names the sandbox module in its own declarations", async () => {
+	const { text } = await run(`import { searchFiles } from "sandbox";
+
+const lines = async (query) => {
+	const hits = await searchFiles({
+		pattern: "/node_modules/sandbox/index.d.ts",
+		query,
+		options: { caseSensitive: true },
+	});
+
+	return hits.flatMap((hit) => hit.matches.map((match) => match.lineText));
+};
+
+export default async function () {
+	return {
+		banner: await lines("── sandbox object"),
+		example: await lines("e.g. sandbox.readFile"),
+		declaration: await lines("declare const"),
+		mentioningState: await lines("state"),
+	};
+}`);
+	assert.deepEqual(YAML.parse(text), {
+		banner: [`// ── sandbox object ${"─".repeat(56)}`],
+		example: ["// Every method takes a single object argument, e.g. sandbox.readFile({ path })."],
+		declaration: ["declare const sandbox: {"],
+		mentioningState: [],
+	});
+});
+
+test("leaves the state module declaring state", async () => {
+	const { text } = await run(`import { searchFiles } from "sandbox";
+
+export default async function () {
+	const hits = await searchFiles({ pattern: "/node_modules/state/index.d.ts", query: "declare const" });
+
+	return hits.flatMap((hit) => hit.matches.map((match) => match.lineText));
+}`);
+	assert.deepEqual(YAML.parse(text), ["declare const state: {"]);
 });
 
 test("searches the declarations like any other files", async () => {

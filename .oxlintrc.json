@@ -67,7 +67,8 @@
     },
     {
       "files": [
-        "**/plugin/**/*.ts"
+        "**/codemode-claude-plugin/**/*.ts",
+        "**/codemode-claude-plugin/**/*.tsx"
       ],
       "rules": {
         "eslint/id-length": "off"

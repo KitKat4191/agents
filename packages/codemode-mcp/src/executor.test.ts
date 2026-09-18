@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Sandbox, stateProvider } from "codemode-sandbox";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,9 +9,7 @@ import { after, test } from "node:test";
 
 import YAML from "yaml";
 
-import { Sandbox } from "./executor.ts";
 import { codeServer } from "./server.ts";
-import { stateProvider } from "./filesystems.ts";
 
 const here = import.meta.dirname;
 const sandbox = new Sandbox({ timeoutMs: 30_000, providers: [stateProvider()] });

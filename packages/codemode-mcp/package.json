@@ -1,0 +1,23 @@
+{
+	"name": "codemode-mcp",
+	"private": true,
+	"type": "module",
+	"bin": "./src/main.ts",
+	"scripts": {
+		"test": "pnpm --filter codemode-sandbox run build && node --test src/*.test.ts",
+		"typecheck": "tsc -p tsconfig.json"
+	},
+	"dependencies": {
+		"@cfworker/json-schema": "^4.1.1",
+		"@cloudflare/codemode": "0.5.2",
+		"@cloudflare/shell": "^0.4.3",
+		"@modelcontextprotocol/sdk": "1.30.0",
+		"codemode-sandbox": "workspace:*",
+		"yaml": "^2.9.1",
+		"zod": "4.6.5"
+	},
+	"devDependencies": {
+		"@types/node": "^26.5.1",
+		"typescript": "7.0.2"
+	}
+}

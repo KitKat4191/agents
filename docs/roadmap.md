@@ -1,43 +1,18 @@
 # Roadmap
 
-## Next: retire the MCP path
+## Next: what the mod could draw
 
-Both front ends register `mcp__codemode__code`, so only one can answer in a session and
-the MCP server has to be run with `--strict-mcp-config` off to the side while the mod is
-on trial. What ends the trial is a week of real use; what it costs to end it is small:
-remove the server from `~/.claude.json`, delete `src/main.ts`, `src/server.ts` and
-`src/capabilities.ts`, and with them `@modelcontextprotocol/sdk`, `zod` and
-`@cfworker/json-schema` — and the `codeMcpServer` workaround in `docs/gotchas.md` goes
-with them, since nothing else reaches its generated declarations.
+The mod is one `ui.render` hook, and the row it draws is the plainest thing that beats an escaped
+line: a heading and the module, dimmed, cut at twelve lines. What it cannot do is show the result
+— a `ToolUse` hook receives the model's input and the call's state, never the tool's output — so
+anything richer has to come from what the input already says.
 
-Two things to settle before the server goes, because it is the fallback until then:
+Worth trying, in the order they are worth it: syntax colour through the `Code` element rather than
+`Text` per line, since the surface has one; the imports as a summary line, which is the one thing
+a reader wants first and `module.ts` already parses; and `AbovePrompt` or a pane for the last
+call's result, which sidesteps the input-only limit by drawing somewhere else entirely.
 
-- **A session without the flag has no tool.** Hooks modules load only under
-  `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`, and with the built-in tools denied there is
-  nothing else to act with. Either the flag goes in the environment for good (in
-  `~/.config/lnk`, so it is not one machine's), or the server stays registered.
-- **Distribution.** The plugin is `packages/codemode/plugin` and its daemon is
-  `../src/daemon-main.ts`, so installing the plugin alone would install something that
-  cannot start. Either the daemon is bundled into the plugin folder at build time, or the
-  marketplace entry ships the whole package.
-
-## Then: the brokered path, cheaper
-
-Measured, `searchFiles` over 14 files: 26 ms in-process, 250 ms through the mod, 73
-capability calls in 74 steps. One call per step, because the stdlib awaits each in turn —
-so the batching the protocol already supports never engages, and the cost is a round trip
-(~2 ms) plus a call on `$` (~1 ms) per file touched.
-
-Three ways at it, in the order they are worth trying. A **read-through cache** in the
-daemon keyed by path and mtime, which turns the second pass over a tree into nothing;
-`searchFiles` reads each file once, so this helps the workflow, not the call. **Coarser
-crossings** for the operations that are read-only and bounded — a `grep` through one
-`process.run` the way `glob` already uses `find` — which trades exactness for one round
-trip and should be measured before it is believed. And **the stdlib reading concurrently**,
-which is upstream's to change, not ours.
-
-None of this is urgent: a call that touches one file or runs one command is no slower than
-it was, and that is most calls.
+`gotchas.md` holds what a render hook may and may not see, learned by running into it.
 
 ## After that: one filesystem, mounted
 

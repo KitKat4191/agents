@@ -1,13 +1,12 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { Sandbox, stateProvider } from "codemode-sandbox";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { STATE_TYPES as stateTypes } from "@cloudflare/shell";
 
-import { Sandbox } from "./executor.ts";
 import { codeServer } from "./server.ts";
-import { stateProvider } from "./filesystems.ts";
 
 const sandbox = new Sandbox({ providers: [stateProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });

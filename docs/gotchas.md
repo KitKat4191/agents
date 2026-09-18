@@ -127,15 +127,15 @@ filesystem the code writes to, so two sessions sharing one share `/workspace`. T
 without `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`. Both exist:
 
 ```sh
-CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin validate packages/codemode/plugin
-CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin test packages/codemode/plugin
+CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin validate packages/codemode-claude-plugin
+CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin test packages/codemode-claude-plugin
 ```
 
 `test` runs every `*.test.ts` **under the directory it is given**, in an environment like
 the one hooks run in — no `node:test`, no `node:assert`, no Node at all — and that directory
-must be the plugin root (it looks for `hooks/hooks.json` there). A package whose Node tests
-sit beside the plugin cannot satisfy both runners, which is why the plugin is its own root
-at `packages/codemode/plugin` and the Node tests stay under `packages/codemode/src`.
+must be the plugin root (it looks for `hooks/hooks.json` there). A package whose Node tests sit
+beside the plugin cannot satisfy both runners, which is one of the reasons the plugin is a package
+of its own.
 
 ## A registered tool's result is a string or a content array, never `{ content }`
 
@@ -163,6 +163,27 @@ The tool's description promises "Anything you console.log comes back alongside i
 running it: code that logs a line and returns `{ ok: true }` answers `ok: true` and nothing
 else. The mod path renders its own answer (`src/render.ts`) and keeps them.
 
+## workerd refuses a module path that climbs out of its own directory
+
+Miniflare passes the script to workerd as a path relative to where it runs, and workerd rejects one
+that escapes: `can't use ".." to break out of starting directory`, surfacing as
+`MiniflareCoreError [ERR_RUNTIME_FAILURE]`. It appeared the moment the gateway bundle moved into a
+package of its own, because the caller then ran somewhere else. `modulesRoot`, set to the bundle's
+own directory, is the fix.
+
+## A render tree's children sit beside its props, and are a list
+
+`Text` takes colours and styles and nothing else, so `{ type: "Text", props: { children } }` is
+refused with *"Text prop \"children\" is not allowed"*, and a bare string is refused with *"Text
+children is a string"*. The shape is `{ type, props?, children? }` with `children` a list — which
+is what JSX through `h` builds, and why writing the tree by hand is the slower road.
+
+## What a render hook cannot see, it cannot fix
+
+A `ToolUse` hook receives `tool_use_id`, `tool`, `input`, `isRunning`, `isErrored`,
+`isInterrupted` — the model's input, not the tool's result, and nothing the engine drew before the
+hook ran. Drawing a better row is possible; drawing one from the tool's output is not.
+
 ## Nothing can prettify an MCP tool call in the terminal
 
 Exhaustively tested, all empirically:
@@ -179,7 +200,8 @@ Exhaustively tested, all empirically:
 | Any setting | None exists |
 
 The escaped one-line argument is rendered from the model's original input before
-any hook runs. It is irreducible. The `systemMessage` block is the workaround,
+any classic hook runs. **It was irreducible until function hooks**: a `ui.render` hook on
+`ToolUse` draws the row itself, which is what `codemode-claude-plugin` now exists for. The `systemMessage` block is the workaround,
 and it costs nothing in context because hook output does not reach the model
 (confirmed: transcript `hook_additional_context` entries come only from
 `PreToolUse:Bash` plugin hooks, never from this one).

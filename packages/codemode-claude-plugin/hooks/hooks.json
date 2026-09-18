@@ -1,0 +1,6 @@
+{
+	"description": "Draws the codemode tool's row in the transcript: the module the model wrote, line by line, in place of one escaped line",
+	"modules": [
+		"./register.tsx"
+	]
+}
