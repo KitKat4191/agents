@@ -5,29 +5,47 @@ worked around. Each of these is either undecided or still costs time. All verifi
 them.
 
 ## The row is drawn from `ToolGroup`, not `ToolUse`
-	
-	Which component draws a tool row depends on the transcript, and getting this wrong cost most of a
-	session. Probed by hooking all fourteen components and counting:
-	
-	- **Collapsed**, `ToolGroup` draws one summary line and `ToolUse` never renders. Across 21 group
-	  renders it fired zero times.
-	- **Expanded** (ctrl+o, `--verbose`), each call draws as its own `ToolUse` row. `isExpanded` names
-	  exactly this, and is *"the one prop of the three a rewrite changes on the screen"* — a rewrite of
-	  `calls` is ignored, silently and without a word in the debug log.
-	
-	So a props rewrite on `ToolUse` reaches the screen and one on `ToolGroup.calls` does not, and a
-	mod that hooks one of the two works in one view only.
-	
-	`ToolResult` does render, but per tool rather than per row: every sighting was `AskUserQuestion`,
-	never a `code` call. Its doc — *"which the tool's own result renderer draws from `output`"* — means
-	a tool without a result renderer never gets the site, which is why the error could not be restyled
-	through it.
-	
-	An errored call's text is drawn by the engine under the header in both views, from state no prop
-	reaches: `isErrored: false` does not suppress it, and `output` is absent on a failed call. A
-	successful call's result *is* in `output`, and can be withheld and redrawn.
-	
-	## The sandbox runs JavaScript, and says so only by failing to parse
+
+Which component draws a tool row depends on the transcript, and getting this wrong cost most of a
+session. Probed by hooking all fourteen components and counting:
+
+- **Collapsed**, `ToolGroup` draws one summary line and `ToolUse` never renders. Across 21 group
+  renders it fired zero times.
+- **Expanded** (ctrl+o, `--verbose`), each call draws as its own `ToolUse` row. `isExpanded` names
+  exactly this, and is *"the one prop of the three a rewrite changes on the screen"* — a rewrite of
+  `calls` is ignored, silently and without a word in the debug log.
+
+So a props rewrite on `ToolUse` reaches the screen and one on `ToolGroup.calls` does not, and a
+mod that hooks one of the two works in one view only.
+
+`ToolResult` does render, but per tool rather than per row: every sighting was `AskUserQuestion`,
+never a `code` call. Its doc — *"which the tool's own result renderer draws from `output`"* — means
+a tool without a result renderer never gets the site, which is why the error could not be restyled
+through it.
+
+An errored call's text is drawn by the engine under the header in both views, from state no prop
+reaches: `isErrored: false` does not suppress it, and `output` is absent on a failed call. A
+successful call's result *is* in `output`, and can be withheld and redrawn.
+
+## `planEdits` plans every instruction against the file on disk
+
+Two instructions touching one file overwrite each other: each is planned from the same starting
+content, applied in order, so only the last survives. `applyEditPlan` still reports
+`totalChanged` counting both, and lists every file as `changed: true`. Three of seven edits were
+lost this way and the result looked like a success — a comment describing code that was never
+written, and two tests still asserting a contract that had been replaced.
+
+Use `replaceInFile` per edit and read its `replaced` count, or `applyEdits` with whole-file
+content, which is transactional and cannot half-apply.
+
+## Content parts are drawn apart and read together
+
+The row draws each part as its own block; a model receives their text concatenated, with `_meta`
+invisible to it. A code part ran straight into a markdown part with nothing between them —
+`function quote(va### What it does` — and nothing failed. Each tagged part is now announced by a
+label part the row skips, which is the only signal that reaches both readers.
+
+## The sandbox runs JavaScript, and says so only by failing to parse
 
 A type annotation in a `code` module is a syntax error: *"the code is not valid JavaScript:
 Unexpected token (3:5)"*. Every capability ships `.d.ts` declarations and the tool describes its
@@ -85,7 +103,12 @@ placeholder and every leaf element hit it.
 
 ## Undone
 
-`architecture.md` does not record the `codemode/encoding` contract: the server sets it on each
-content part (`codemode-mcp/src/server.ts`), the mod reads it to choose between a code block and
-markdown (`hooks/register.tsx`). Neither file explains the other, so an innocent edit to
-`asYaml` breaks the rendering with nothing to point at.
+- **The row's collapsed and expanded views are covered unevenly.** The `ToolUse` hook has tests
+  for every kind it draws; the `ToolGroup` hook, which puts summaries under the collapsed line,
+  has none. It was written after the render sites were understood and never got the same pass.
+- **`virtual:content` and `virtual:arguments` publish no declarations.** The bootstrap tells a
+  reader to look in `/node_modules`, and those two are not there. See the roadmap.
+- **`Image` is drawn at a fixed 60×20 cells.** A guess, not a measurement, and a picture has no
+  say in it. Nothing has drawn one yet outside a test.
+- **The compression test is a smoke test, not a regression test.** Breaking the fix on purpose,
+  under gzip and brotli, did not fail it — local http does not reproduce what a live host did.

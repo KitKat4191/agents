@@ -16,19 +16,22 @@ Note what it does not fix: hooks modules load only under `CLAUDE_CODE_ENABLE_FUN
 an installed plugin still draws nothing without the flag — but the MCP server it declares arrives
 either way, so the tool works and only the row falls back.
 
-## Then: what the mod could draw
+## Then: declarations for the modules that have none
 
-The mod is one `ui.render` hook, and the row it draws is the plainest thing that beats an escaped
-line: a heading and the module, dimmed, cut at twelve lines. What it cannot do is show the result
-— a `ToolUse` hook receives the model's input and the call's state, never the tool's output — so
-anything richer has to come from what the input already says.
+Tagging is built: `virtual:content` wraps a value, `content.ts` splits each tagged export into its
+own part, and the row draws each as what it says it is. What is missing is where a reader finds out
+that it exists. `virtual:state` and `virtual:sandbox` publish a `package.json` and an `index.d.ts`
+into `/node_modules`; `virtual:content` and `virtual:arguments` publish nothing, so the bootstrap
+has to carry a sentence about each and the declarations a reader is told to go and read do not
+mention them.
 
-Worth trying, in the order they are worth it: syntax colour through the `Code` element rather than
-`Text` per line, since the surface has one; the imports as a summary line, which is the one thing a
-reader wants first and `module.ts` already parses; and `AbovePrompt` or a pane for the last call's
-result, which sidesteps the input-only limit by drawing somewhere else entirely.
+`publish()` in `filesystems.ts` already takes `{ name, namespace, description, types }` and writes
+both files. Tags are five fixed signatures and could be written by hand; arguments differ per call,
+so theirs would be generated from the keys at call time, which is also the only way a reader could
+see what a given call was given.
 
-`gotchas.md` holds what a render hook may and may not see, learned by running into it.
+Doing it buys back description budget — the cap was raised from 2000 to 2400 to fit the idioms, and
+anything a reader can discover on demand belongs in `/node_modules` instead of in every request.
 
 ## After that: one filesystem, mounted
 
@@ -127,7 +130,7 @@ Relative specifiers already resolve, so this needs only `prepare` reading the fi
   caching item below for why the id is the hard part.
 - **What `nodejs_compat` exposes.** It is the difference between most packages working and
   most not, but this sandbox is worth something because its surface is small, and what the
-  flag adds under `globalOutbound: null` has not been audited.
+  flag adds has not been audited — the more so now the outbound is open rather than refused.
 
 ## `git.*` without a shell
 

@@ -1,8 +1,9 @@
 # Architecture
 
-One `code` tool. An agent sends an ES module; it runs in a sandboxed V8 isolate with no network
-and no process, and reaches the outside world only through capabilities it imports by name. One
-of those is a filesystem of its own, which is also where it reads what the others do.
+One `code` tool. An agent sends an ES module; it runs in a sandboxed V8 isolate with no process
+of its own, reaching the host only through capabilities it imports by name and the network only
+through workerd's own outbound. One of those capabilities is a filesystem of its own, which is
+also where it reads what the others do.
 
 Three packages, each with one job:
 
@@ -31,25 +32,65 @@ Three packages, each with one job:
    report only as `Failed to start Worker:`. It POSTs the module to a long-lived
    Miniflare instance, which runs the `workerd` binary as a child process.
 7. **The gateway** (`codemode-sandbox/src/gateway.js`, bundled into `dist/`) runs inside workerd.
-   It writes one module per capability, puts the agent's module beside them as
-   `main.js`, and loads the set into a fresh isolate through the Worker Loader
+   It writes one module per capability under `virtual:<name>`, adds `virtual:arguments` and
+   `virtual:content` as literal modules rather than dispatch proxies, puts the agent's module
+   beside them as `main.js`, and loads the set into a fresh isolate through the Worker Loader
    binding.
 8. **The code runs.** The entry module imports `main.js` and calls its default
    export. A capability call crosses out of the isolate, out of workerd, and
    lands in `Sandbox#serve`, which runs the real Node function and returns JSON.
    The isolate's promise resolves.
-9. **Back up** as `{ result, logs }`, through the gateway, to the MCP response.
+9. **Back up** as `{ result, logs }`, through the gateway, to the MCP response — where each
+   export the module tagged leaves as its own content part.
 
 Four processes deep: Claude Code, the Node server, workerd, and the isolate
 inside it.
 
+## What a call may import
+
+Every module is named `virtual:*`, and the name says these are host bindings rather than files:
+
+| | |
+| --- | --- |
+| `virtual:state` | the host filesystem, under the permissions of whoever runs the server |
+| `virtual:sandbox` | a filesystem of its own, in memory, kept between calls |
+| `virtual:codemode` | `sh` on the host, for what the filesystems cannot do |
+| `virtual:arguments` | what the call passed, over `cwd`, `home` and `platform` given to every call |
+| `virtual:content` | `code`, `diff`, `markdown`, `text`, `image` — tags, not calls |
+
+The last two are written out as plain modules: arguments as constants, tags as pure functions that
+wrap a value in `{ "codemode/content": kind, value }`. Nothing crosses to the host for either.
+
+A module's top level may `await`, including on a capability. `module.ts` rewrites such a module so
+the work runs inside the handler — workerd refuses asynchronous I/O in module scope however the
+module is reached, and that rewrite is the only thing that answers it. Imports stay where they are
+and every other line keeps its number, so a stack trace still names what the agent wrote.
+
+## How a result comes back
+
+A module answers with what it exports, or with what its default export returns. `content.ts` walks
+that value: each tagged export leaves as its own part — an image as a real MCP image part, anything
+else as text whose `_meta` names the kind, the export it came from, and its language or alt text.
+Untagged exports stay one YAML part, as every result was before tagging existed.
+
+Each tagged part is preceded by a label part — `[patch — diff, 3 lines]` — because parts are drawn
+apart but **read together**: a model sees one part's text run into the next, and `_meta` is
+invisible to it. The row skips those labels, having named each block from `codemode/name` already.
+
 ## What the mod does
 
-`codemode-claude-plugin` is one hook:
+`codemode-claude-plugin` is two hooks, because a tool row has two render sites:
 
 ```ts
-on("ui.render", { component: "ToolUse", props: { tool } }, ($, e, next) => …)
+on("ui.render", { component: "ToolGroup" }, …)                          // collapsed
+on("ui.render", { component: "ToolUse", props: { tool } }, …)           // expanded
 ```
+
+Collapsed, `ToolGroup` draws one line naming the server and a count, and `ToolUse` never renders —
+across 21 group renders it fired zero times. Expanded (ctrl+o, `--verbose`), each call draws as its
+own `ToolUse` row. A rewrite of `ToolGroup.calls` is **ignored**, silently: `isExpanded` is, in the
+type's own words, "the one prop of the three a rewrite changes on the screen". So the group's hook
+adds each call's summary under the engine's own line, and the row's hook does everything else.
 
 `gotchas.md` records an exhaustive search for a way to make a `code` call readable in the
 transcript, ending in "the escaped one-line argument is irreducible". It was irreducible because
@@ -63,18 +104,21 @@ row and changes what it is given: `input` cut down to the line count, `output` w
 go the module, highlighted as TypeScript with a line gutter, and then the result, which the hook
 draws itself because withholding it is the only way to put anything above it.
 
-The result block declares no language. It is the tool's YAML, but its values carry arbitrary text,
-and highlighting it as YAML recoloured a fetched page's `# heading` as a comment.
+Each part is drawn as what it says it is: a tagged language through the highlighter, a diff through
+`Code`'s own `format: "diff"`, an image through `Image` where the surface has one, a failure in red.
+Only an untagged text part is still guessed at, and only for JSON — an untagged result declares no
+language, because its values carry arbitrary text and highlighting it as YAML once recoloured a
+fetched page's `# heading` as a comment.
 
-The drawing is per call and opt-in: the tool's `showCode` argument asks for it, and a call that
-omits it keeps the engine's one-line row. So the model spends the transcript's room on the modules
-worth reading rather than on every call.
+The drawing is per call and opt-in: the tool's `showCode` argument asks for it, `summary` names it
+in the header, and a call that omits both keeps the engine's one-line row. So the model spends the
+transcript's room on the calls worth reading rather than on every one.
 
 `claude plugin validate` prints the whole of what the plugin may do, which is the point of keeping
 it this small:
 
 ```
-hooks: ui.render{component=ToolUse, props has {tool=mcp__plugin_codemode_codemode__code}}
+hooks: ui.render{component=ToolGroup}, ui.render{component=ToolUse, props has {tool=mcp__plugin_codemode_codemode__code}}
 calls: $.ui.resolve
 ```
 
@@ -85,13 +129,13 @@ The hooks module does not register the tool, run the code, or reach a disk — t
 
 ## Isolation
 
-`globalOutbound: null` on every load, and no `nodejs_compat`. Both are ours to
-set now, and both are asserted by tests rather than assumed — each one was flipped
-on purpose to watch the matching test fail:
+`globalOutbound` is left undefined on every load, so the runtime's own outbound answers a
+`fetch`, and `nodejs_compat` is off. Both are ours to set, and what they allow is asserted by
+tests rather than assumed:
 
 | Probe | Result |
 | --- | --- |
-| `fetch("https://example.com")` | refused, "not permitted ... must use capabilities" |
+| `fetch(...)` | reaches it — workerd fetches, and the isolate opens no socket of its own |
 | `import("node:fs")` | `No such module "node:fs"` |
 | `state.readFile({ path: "/etc/shadow" })` | `EACCES` — host permissions still apply |
 | `sandbox.exists({ path: "/etc/passwd" })` | `false` — a separate filesystem, not a view of the host |
@@ -119,14 +163,15 @@ trusting either row.
 | File | Lines | Role |
 | --- | --- | --- |
 | `codemode-sandbox/src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
-| `codemode-mcp/src/server.ts` | 137 | YAML rendering, the always-load flag, publishing `codemode` |
-| `codemode-sandbox/src/gateway.js` | 114 | The sandbox module set, and the Worker Loader call |
-| `codemode-sandbox/src/module.ts` | 112 | Parses the agent's module, and names every fault |
-| `codemode-sandbox/src/executor.ts` | 108 | Miniflare lifecycle, capability bridge, timeout |
-| `codemode-sandbox/src/filesystems.ts` | 101 | `state` on the host disk, `sandbox` in memory, `/node_modules` |
-| `codemode-claude-plugin/hooks/register.tsx` | 44 | The mod: the tool's row, drawn |
+| `codemode-mcp/src/content.ts` | 119 | A result's tagged exports, as content parts |
+| `codemode-mcp/src/server.ts` | 187 | YAML rendering, the always-load flag, publishing `codemode` |
+| `codemode-sandbox/src/gateway.js` | 151 | The sandbox module set, and the Worker Loader call |
+| `codemode-sandbox/src/module.ts` | 247 | Parses the agent's module, and names every fault |
+| `codemode-sandbox/src/executor.ts` | 122 | Miniflare lifecycle, capability bridge, timeout |
+| `codemode-sandbox/src/filesystems.ts` | 108 | `state` on the host disk, `sandbox` in memory, `/node_modules` |
+| `codemode-claude-plugin/hooks/register.tsx` | 297 | The mod: the tool's row, drawn |
 | `codemode-mcp/src/capabilities.ts` | 41 | `sh` as an MCP tool |
-| `codemode-mcp/src/describe.ts` | 37 | The bootstrap the description carries |
+| `codemode-mcp/src/describe.ts` | 42 | The bootstrap the description carries |
 | `codemode-sandbox/src/index.ts` | 10 | What a front end may import |
 | `codemode-mcp/src/main.ts` | 9 | MCP entry point |
 
