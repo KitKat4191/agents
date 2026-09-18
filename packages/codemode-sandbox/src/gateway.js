@@ -65,6 +65,32 @@ export default class extends WorkerEntrypoint {
 `;
 }
 
+function contentModule(kinds) {
+	const tags = kinds
+		.filter((kind) => identifier.test(kind))
+		.map((kind) => `export const ${kind} = (value, options) => envelope(${JSON.stringify(kind)}, value, options);`)
+		.join("\n");
+
+	return `function base64(bytes) {
+	if (typeof bytes.toBase64 === "function") return bytes.toBase64();
+
+	let binary = "";
+
+	for (const byte of bytes) binary += String.fromCharCode(byte);
+
+	return btoa(binary);
+}
+
+function envelope(kind, value, options) {
+	const encoded = kind === "image" && typeof value !== "string" ? base64(value) : value;
+
+	return { "codemode/content": kind, value: encoded, ...options };
+}
+
+${tags}
+`;
+}
+
 function argumentsModule(args) {
 	return Object.entries(args)
 		.filter(([name]) => identifier.test(name))
@@ -79,7 +105,9 @@ function sandboxModules({ code, names, timeoutMs, args }) {
 	};
 
 	for (const [provider, methods] of Object.entries(names)) {
-		modules[`virtual:${provider}`] = { js: capabilityModule(provider, methods) };
+		modules[`virtual:${provider}`] = {
+			js: provider === "content" ? contentModule(methods) : capabilityModule(provider, methods),
+		};
 	}
 
 	if (args) modules["virtual:arguments"] = { js: argumentsModule(args) };

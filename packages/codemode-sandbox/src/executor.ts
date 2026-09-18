@@ -6,6 +6,9 @@ const defaultTimeoutMs = 120_000;
 const backstopGraceMs = 30_000;
 const compatibilityDate = "2026-01-01";
 
+/* What `virtual:content` exports: each wraps a value so the front end knows how to draw it. */
+const contentTags = ["code", "diff", "markdown", "text", "image"];
+
 export interface ExecuteResult {
 	result: unknown;
 	error?: string;
@@ -47,9 +50,12 @@ export class Sandbox {
 	): Promise<ExecuteResult> => {
 		this.#providers = [...this.#configured, ...providers];
 
-		const names = Object.fromEntries(
-			this.#providers.map((provider) => [provider.name, Object.keys(provider.fns)]),
-		);
+		const names = {
+			...Object.fromEntries(
+				this.#providers.map((provider) => [provider.name, Object.keys(provider.fns)]),
+			),
+			content: contentTags,
+		};
 		const prepared = prepare(code, { ...names, ...(args ? { arguments: Object.keys(args) } : {}) });
 
 		if ("error" in prepared) return { result: undefined, error: prepared.error };
