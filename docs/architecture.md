@@ -10,7 +10,7 @@ Three packages, each with one job:
 | --- | --- |
 | `packages/codemode-sandbox` | The isolate and what it may reach: the workerd runtime, the capability providers, the declarations, and the parser that names a fault before workerd swallows it. Knows nothing of MCP or Claude Code. |
 | `packages/codemode-mcp` | The MCP server: the `code` tool, its description, the shell capability, the YAML the model reads. Runs the code. |
-| `packages/codemode-claude-plugin` | The Claude Code mod: it draws the tool's row in the transcript, and nothing else. Runs no code. |
+| `packages/codemode-claude-plugin` | The Claude Code plugin: its manifest registers the MCP server, its hooks module draws the tool's row. Runs no code of its own. |
 
 ## The path of one call
 
@@ -65,8 +65,10 @@ hooks: ui.render{component=ToolUse, props has {tool=mcp__codemode__code}}
 calls: $.ui.resolve
 ```
 
-It does not register the tool, run the code, or reach a disk. **An earlier version did all
-three** — `decisions.md` records what that cost and why it went.
+The hooks module does not register the tool, run the code, or reach a disk — the manifest's
+`mcpServers` brings the server that does, resolved from `${CLAUDE_PLUGIN_ROOT}` so one
+`--plugin-dir` carries both halves. **An earlier version of the hooks module did all three** —
+`decisions.md` records what that cost and why it went.
 
 ## Isolation
 

@@ -1,6 +1,22 @@
 # Roadmap
 
-## Next: what the mod could draw
+## Next: install the plugin instead of naming it
+
+The plugin carries the MCP server, and the user-scope registration behind it is gone, so a session
+without `--plugin-dir` has no `code` tool and — with the built-in tools denied — no way to act.
+That is a flag standing where an install belongs.
+
+Two ways, both a few minutes. A **local marketplace** (`claude plugin marketplace add`, then
+`claude plugin install`) keeps the repository as the source of truth and brings `claude plugin
+update` with it. A **symlink under `~/.claude/skills/`** auto-loads every session with nothing to
+remember, and is the cruder of the two. Either ends the flag; the marketplace is the one to reach
+for first.
+
+Note what it does not fix: hooks modules load only under `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1`, so
+an installed plugin still draws nothing without the flag — but the MCP server it declares arrives
+either way, so the tool works and only the row falls back.
+
+## Then: what the mod could draw
 
 The mod is one `ui.render` hook, and the row it draws is the plainest thing that beats an escaped
 line: a heading and the module, dimmed, cut at twelve lines. What it cannot do is show the result
@@ -8,9 +24,9 @@ line: a heading and the module, dimmed, cut at twelve lines. What it cannot do i
 anything richer has to come from what the input already says.
 
 Worth trying, in the order they are worth it: syntax colour through the `Code` element rather than
-`Text` per line, since the surface has one; the imports as a summary line, which is the one thing
-a reader wants first and `module.ts` already parses; and `AbovePrompt` or a pane for the last
-call's result, which sidesteps the input-only limit by drawing somewhere else entirely.
+`Text` per line, since the surface has one; the imports as a summary line, which is the one thing a
+reader wants first and `module.ts` already parses; and `AbovePrompt` or a pane for the last call's
+result, which sidesteps the input-only limit by drawing somewhere else entirely.
 
 `gotchas.md` holds what a render hook may and may not see, learned by running into it.
 

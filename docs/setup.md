@@ -68,9 +68,13 @@ others.
 
 ### This means the code tool is a single point of failure
 
-If the MCP server fails to start, there is no way to execute anything,
-**including editing the settings that would undo it**. The escape hatch is the
-user editing `~/.config/lnk/.claude/settings.json` by hand.
+If the MCP server fails to start, there is no way to execute anything, **including editing the
+settings that would undo it**. The escape hatch is the user editing
+`~/.config/lnk/.claude/settings.json` by hand.
+
+The plugin is now how the server arrives, so the failure has one more shape: a session started
+without the plugin has no `code` tool, and there is no user-scope registration behind it any more.
+Installing the plugin rather than passing `--plugin-dir` is what closes that.
 
 The mod does not change that either way: it draws the row, and the MCP server serves the tool.
 A session started without `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1` loses the drawing and keeps the
