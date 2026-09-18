@@ -32,8 +32,11 @@ the server is found as `../codemode-mcp/src/main.ts` wherever the repository sit
 running it under `--strict-mcp-config`, which ignores every other MCP configuration: the tool was
 there and answered.
 
-Tool id is `mcp__codemode__code`. **A user-scope entry of the same name collides with the
-plugin's**, so remove one before adding the other:
+Tool id is `mcp__plugin_codemode_codemode__code`: a server the manifest declares is seated under
+the plugin, so the id is `mcp__plugin_<plugin>_<server>__<tool>` and not the bare
+`mcp__codemode__code` a user-scope entry would give. Anything that names the tool — the mod's
+matcher, a permission rule — needs the seated id. Remove a leftover user-scope entry rather than
+leaving a second `code` tool beside it:
 
 ```sh
 claude mcp remove codemode --scope user
@@ -46,8 +49,8 @@ Settings edits and MCP server changes need a restart.
 
 ## The mod
 
-It draws the `code` tool's row and nothing else, so the hooks half can fail without touching what
-the tool does — but the MCP server it declares is how the tool arrives at all, so a session without
+It draws the `code` tool's row for a call that passed `showCode`, and nothing else, so the hooks
+half can fail without touching what the tool does — but the MCP server it declares is how the tool arrives at all, so a session without
 the plugin has no tool. Run `claude plugin validate` on it after touching `hooks/` — a hooks module
 that fails to load registers nothing and says nothing, and an inert plugin looks exactly like a
 missing one.
@@ -63,7 +66,7 @@ In `permissions.deny`: `Bash`, `Write`, `Edit`, `Glob`, `Grep`, `NotebookEdit`,
 `Artifact`, `Workflow`, `Monitor`, `LSP`, plan mode, worktrees, cron, and a few
 others.
 
-**Kept:** `mcp__codemode__code`, `Read` (the only way to see screenshots),
+**Kept:** `mcp__plugin_codemode_codemode__code`, `Read` (the only way to see screenshots),
 `Skill`, `ToolSearch`, `Agent`, `AskUserQuestion`, and the messaging internals.
 
 ### This means the code tool is a single point of failure

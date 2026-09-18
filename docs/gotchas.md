@@ -42,12 +42,29 @@ else. No line, no name, no cause. `src/module.ts` parses the module with acorn a
 names each of those faults before the loader ever sees it; without that pass the
 tool is close to unusable when the model gets something slightly wrong.
 
-## Top-level `await` cannot be rescued by a dynamic import
+## Top-level `await` is fine; asynchronous I/O in module scope is not
 
-Module top level is global scope, so a capability call there is refused. Moving
-the agent's module behind `await import("./main.js")` *inside* the handler looks
-like it should fix that, and does not: *"Disallowed operation called within global
-scope"* again, evaluated lazily or not. Tested both ways.
+The two were conflated for a while. workerd allows top-level `await`: a module
+that opens `const value = await Promise.resolve(7)` evaluates and runs. What it
+refuses is asynchronous I/O in module scope, and a capability call is one, since
+each crosses to the host as a `fetch`. So this fails and always will:
+
+```js
+import { readFile } from "state";
+
+const text = await readFile({ path: "/etc/hostname" });   // Disallowed operation
+```
+
+Moving the agent's module behind `await import("./main.js")` *inside* the handler
+changes nothing — measured, identical either way — and costs the stack trace: the
+static import names `main.js:3:20`, the dynamic one reports the bare message. The
+`new_module_registry` compatibility flag cannot be tried from here at all; workerd
+refuses it without `--experimental` on its command line, which Miniflare does not
+pass.
+
+The parser used to reject top-level `await` outright, which cost the agent every
+legitimate use of it. It no longer does: the runtime refuses the I/O case on its
+own, and names the line while doing it.
 
 ## `node:fs` appears in the sandbox at compatibility date 2025-12-01
 

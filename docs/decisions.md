@@ -129,12 +129,24 @@ in an arrow function. The gateway calls the Worker Loader itself instead, which
 is ~40 lines more than the wrapper it replaced and puts `globalOutbound`, the
 compatibility date, the console capture and the timeout in our hands.
 
-`export default await state.readFile(...)` is still unreachable, and always will
-be: workerd forbids asynchronous I/O in module global scope, and a module's top
-level *is* global scope. Deferring the module behind a dynamic `import()` inside
-the handler does not help — tested, same refusal. So the module exports a function
-and the work happens inside it. A top-level `await` is refused by `src/module.ts`
-before workerd can answer with `Failed to start Worker:`.
+`export const host = await readFile(...)` now works, by rewriting rather than by
+finding a way around workerd. The runtime forbids asynchronous I/O in module global
+scope and a module's top level *is* global scope, whatever reaches it: a dynamic
+`import()` from inside the handler refuses identically, measured both ways, and
+costs the stack trace the static import gives. The `new_module_registry` flag
+cannot be tried from here — workerd wants `--experimental` on its command line,
+which Miniflare does not pass.
+
+What workerd never forbade is top-level `await` itself. `await Promise.resolve(7)`
+at module scope evaluates and runs; only the I/O is refused. `src/module.ts` used to
+reject both, which cost every legitimate use of it.
+
+So a module that awaits at its top level is rewritten: the imports stay, and
+everything from the first `await` on moves inside the default export, with a named
+export left at module scope as `export let` for the body to assign. Module scope
+keeps nothing but imports, so there is no module-scope I/O left to refuse. A module
+that does not await is handed back byte-identical, so the line numbers workerd
+reports still point at what the agent wrote — only a module that opts in pays.
 
 ## Why the mod draws and does not run
 
@@ -172,6 +184,25 @@ one hook and one call on `$`, and `claude plugin validate` prints both. The exec
 MCP server, which was never the problem.
 
 The branch is `789de3a` if any of it is wanted back.
+
+## Why the sandbox may reach the network, and through what
+
+`globalOutbound: null` refused the network outright, so `fetch` inside a module threw and every
+web read went out through `sh` and `curl` — quoting hazards, a process per request, and the
+response as text to be parsed back.
+
+It is now `undefined`, which inherits the runtime's own outbound: workerd does the fetching, with
+its own HTTP stack, TLS and content decoding.
+
+A service binding was tried first, so that every request would be the host's to answer, refuse or
+rewrite. It works, and it costs: Miniflare's `Request` is not Node's, so each call has to be
+rebuilt from its parts, and Node decodes a body while leaving the header that says it is encoded,
+which makes workerd decode it twice — *"Brotli decompression failed"* against a real site. Two
+bugs bought a hook nothing was using. It is ~15 lines to put back when a policy exists to run
+there; until then the runtime does it better.
+
+That widens what a module can do, and the widening is deliberate. `sh` already made the network
+reachable through `curl` — this only removes the shell from the path.
 
 ## Security posture
 

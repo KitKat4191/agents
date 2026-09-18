@@ -14,7 +14,7 @@ Three packages, each with one job:
 
 ## The path of one call
 
-1. **Agent emits** `mcp__codemode__code` with a `code` string.
+1. **Agent emits** `mcp__plugin_codemode_codemode__code` with a `code` string.
 2. **Claude Code checks it.** The auto-mode classifier reads the code text and applies the user's
    `hard_deny` rules (verified: an `rm` inside the code is blocked).
 3. **The mod draws the row.** A `ui.render` hook on `ToolUse` puts the module in the transcript in
@@ -54,14 +54,27 @@ on("ui.render", { component: "ToolUse", props: { tool } }, ($, e, next) => …)
 `gotchas.md` records an exhaustive search for a way to make a `code` call readable in the
 transcript, ending in "the escaped one-line argument is irreducible". It was irreducible because
 everything that could change it ran after the row had been built from the model's input. A render
-hook runs at the drawing, so the row is drawn here instead: a heading with the line count and what
-the call is doing, then the module, dimmed, cut at twelve lines.
+hook runs at the drawing, so the row is composed here instead.
+
+Nothing draws a row's own chrome: the surface's element table is eleven primitives with no row
+frame, and `next()` hands back `{ type: "engine", ref }`, an opaque placeholder the engine fills
+with its whole `ToolUse` component — placeable, never splittable. So the hook keeps the engine's
+row and changes what it is given: `input` cut down to the line count, `output` withheld. Under it
+go the module, highlighted as TypeScript with a line gutter, and then the result, which the hook
+draws itself because withholding it is the only way to put anything above it.
+
+The result block declares no language. It is the tool's YAML, but its values carry arbitrary text,
+and highlighting it as YAML recoloured a fetched page's `# heading` as a comment.
+
+The drawing is per call and opt-in: the tool's `showCode` argument asks for it, and a call that
+omits it keeps the engine's one-line row. So the model spends the transcript's room on the modules
+worth reading rather than on every call.
 
 `claude plugin validate` prints the whole of what the plugin may do, which is the point of keeping
 it this small:
 
 ```
-hooks: ui.render{component=ToolUse, props has {tool=mcp__codemode__code}}
+hooks: ui.render{component=ToolUse, props has {tool=mcp__plugin_codemode_codemode__code}}
 calls: $.ui.resolve
 ```
 
