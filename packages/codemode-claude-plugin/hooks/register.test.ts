@@ -11,6 +11,10 @@ export default async function () {
 
 const result = "modules:\n  - sandbox\n  - state\ncount: 2\n";
 
+function contentPart(text: string, meta: Record<string, string>) {
+	return { type: "text", text, _meta: meta };
+}
+
 function row(props: Record<string, unknown>) {
 	return {
 		surface: "terminal" as const,
@@ -180,6 +184,51 @@ describe("register", () => {
 
 		expect(lines(drawn)).toEqual(["drawn beneath"]);
 		expect(blocks(drawn)).toEqual([]);
+	});
+});
+
+describe("a tagged result", () => {
+	test("a tagged code part draws in the language it declared", async ($, on) => {
+		beneath(on);
+
+		const tagged = contentPart("const a = 1;", {
+			"codemode/encoding": "code",
+			"codemode/language": "python",
+			"codemode/name": "before",
+		});
+		const tree = await $.ui.render(row({ output: [tagged] }));
+
+		expect(blocks(tree)[1]).toEqual({
+			source: "const a = 1;",
+			language: "python",
+			wrap: "truncate-end",
+		});
+		expect(lines(tree)).toEqual(['{"lines":5}', "  ⎿  ", "before"]);
+	});
+
+	test("a tagged diff draws through the engine's diff renderer", async ($, on) => {
+		beneath(on);
+
+		const patch = "@@ -1 +1 @@\n-const a = 1;\n+const a = 2;";
+		const tree = await $.ui.render(row({ output: [contentPart(patch, { "codemode/encoding": "diff" })] }));
+
+		expect(blocks(tree)[1]).toEqual({ source: patch, format: "diff", wrap: "truncate-end" });
+	});
+
+	test("every part is drawn, in the order the module exported them", async ($, on) => {
+		beneath(on);
+
+		const tree = await $.ui.render(
+			row({
+				output: [
+					contentPart("count: 2\n", { "codemode/encoding": "yaml" }),
+					contentPart("# A page", { "codemode/encoding": "markdown", "codemode/name": "page" }),
+				],
+			}),
+		);
+
+		expect(blocks(tree).length).toBe(2);
+		expect(prose(tree)).toEqual([{ text: "# A page" }]);
 	});
 });
 
