@@ -2,6 +2,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Sandbox, stateProvider } from "codemode-sandbox";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
+import { brotliCompressSync } from "node:zlib";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -69,7 +71,7 @@ export default async function () {
 });
 
 test("reads a real file through a named import", async () => {
-	const { text } = await run(`import { readFile } from "state";
+	const { text } = await run(`import { readFile } from "virtual:state";
 
 export default async function () {
 	return readFile({ path: ${quote(join(fixture, "alpha.txt"))} });
@@ -78,7 +80,7 @@ export default async function () {
 });
 
 test("globs the real filesystem, absolute and sorted", async () => {
-	const { text } = await run(`import { glob } from "state";
+	const { text } = await run(`import { glob } from "virtual:state";
 
 export default async function () {
 	return glob({ pattern: ${quote(`${fixture}/**/*.txt`)} });
@@ -90,7 +92,7 @@ export default async function () {
 });
 
 test("searches every matching file in one call", async () => {
-	const { text } = await run(`import { searchFiles } from "state";
+	const { text } = await run(`import { searchFiles } from "virtual:state";
 
 export default async function () {
 	const hits = await searchFiles({ pattern: ${quote(`${fixture}/**/*.txt`)}, query: "two" });
@@ -103,7 +105,7 @@ export default async function () {
 
 test("writes to real disk, creating parent directories", async () => {
 	const target = join(fixture, "created", "gamma.txt");
-	const { isError } = await run(`import { writeFile } from "state";
+	const { isError } = await run(`import { writeFile } from "virtual:state";
 
 export default async function () {
 	return writeFile({ path: ${quote(target)}, content: "written" });
@@ -113,7 +115,7 @@ export default async function () {
 });
 
 test("rewrites a tree transactionally in one call", async () => {
-	const { text } = await run(`import { replaceInFiles } from "state";
+	const { text } = await run(`import { replaceInFiles } from "virtual:state";
 
 export default async function () {
 	const result = await replaceInFiles({
@@ -131,7 +133,7 @@ export default async function () {
 test("leaves a pretty-printed .json file unconverted when read", async () => {
 	const file = `${here}/../../../.oxlintrc.json`;
 	const onDisk = await readFile(file, "utf8");
-	const { text } = await run(`import { readFile } from "state";
+	const { text } = await run(`import { readFile } from "virtual:state";
 
 export default async function () {
 	return readFile({ path: ${quote(file)} });
@@ -140,7 +142,7 @@ export default async function () {
 });
 
 test("runs a shell command through the codemode module", async () => {
-	const { text } = await run(`import { sh } from "codemode";
+	const { text } = await run(`import { sh } from "virtual:codemode";
 
 export default async function () {
 	const out = await sh({ command: "echo hi" });
@@ -150,7 +152,7 @@ export default async function () {
 });
 
 test("aggregates many capability calls into one small result", async () => {
-	const { text } = await run(`import { glob, readFile } from "state";
+	const { text } = await run(`import { glob, readFile } from "virtual:state";
 
 export default async function () {
 	const paths = await glob({ pattern: ${quote(`${here}/*.ts`)} });
@@ -162,32 +164,77 @@ export default async function () {
 	assert.equal(parsed.bytes, true);
 });
 
-test("rejects a bare final expression", async () => {
-	const { text, isError } = await run("6 * 7");
-	assert.equal(isError, true);
-	assert.equal(
-		text,
-		'Error: the code must be an ES module with a default export, e.g. "export default async function () { ... }"',
-	);
+/* A module answers with what it exports, so a value it wants back is a named export. */
+test("answers with its named exports", async () => {
+	const { text, isError } = await run("export const answer = 6 * 7;");
+	assert.equal(isError, false);
+	assert.equal(text, "answer: 42\n");
 });
 
-test("rejects a default export that is not a function", async () => {
-	const { text, isError } = await run("export default 42;");
-	assert.equal(isError, true);
-	assert.equal(text, "Error: the default export must be a function");
-});
+test("reaches the network only through the host, which answers every request", async () => {
+	const server = createServer((request, response) => {
+		response.writeHead(200, { "content-type": "application/json" });
+		response.end(JSON.stringify({ path: request.url, method: request.method }));
+	});
 
-test("denies direct network access from inside the sandbox", async () => {
-	const { text } = await run(`export default async function () {
+	await new Promise<void>((resolve) => {
+		server.listen(0, "127.0.0.1", () => {
+			resolve();
+		});
+	});
+
+	const { port } = server.address() as { port: number };
+
 	try {
-		await fetch("https://example.com");
-		return "reached the internet";
-	} catch (error) {
-		return error.message;
+		const { text, isError } = await run(
+			`const response = await fetch("http://127.0.0.1:${port}/through-the-host");
+
+export const status = response.status;
+export const seen = await response.json();`,
+		);
+
+		assert.equal(isError, false);
+		assert.deepEqual(YAML.parse(text), {
+			status: 200,
+			seen: { path: "/through-the-host", method: "GET" },
+		});
+	} finally {
+		server.close();
 	}
-}`);
-	assert.ok(!text.includes("reached the internet"));
-	assert.ok(text.includes("not permitted"));
+});
+
+/*
+ * Not a regression test for the double-decode that a host proxy caused: local http does not
+ * reproduce it, checked by breaking the fix on purpose. It checks that a compressed body arrives
+ * readable, which is what workerd's own outbound is responsible for now.
+ */
+test("reads a compressed response", async () => {
+	const payload = JSON.stringify({ compressed: true, size: "small" });
+	const server = createServer((request, response) => {
+		response.writeHead(200, { "content-type": "application/json", "content-encoding": "br" });
+		response.end(brotliCompressSync(Buffer.from(payload)));
+	});
+
+	await new Promise<void>((resolve) => {
+		server.listen(0, "127.0.0.1", () => {
+			resolve();
+		});
+	});
+
+	const { port } = server.address() as { port: number };
+
+	try {
+		const { text, isError } = await run(
+			`const response = await fetch("http://127.0.0.1:${port}/gzipped");
+
+export const seen = await response.json();`,
+		);
+
+		assert.equal(isError, false);
+		assert.deepEqual(YAML.parse(text), { seen: { compressed: true, size: "small" } });
+	} finally {
+		server.close();
+	}
 });
 
 test("denies direct filesystem access from inside the sandbox", async () => {
@@ -203,7 +250,7 @@ test("denies direct filesystem access from inside the sandbox", async () => {
 });
 
 test("state stays subject to operating system permissions", async () => {
-	const { text } = await run(`import { readFile } from "state";
+	const { text } = await run(`import { readFile } from "virtual:state";
 
 export default async function () {
 	try {

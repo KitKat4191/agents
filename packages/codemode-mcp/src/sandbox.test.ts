@@ -29,32 +29,32 @@ async function run(code: string) {
 }
 
 test("lists every importable module under /node_modules", async () => {
-	const { text } = await run(`import { readdir } from "sandbox";
+	const { text } = await run(`import { readdir } from "virtual:sandbox";
 
 export default async function () {
 	return (await readdir({ path: "/node_modules" })).sort();
 }`);
-	assert.deepEqual(YAML.parse(text), ["codemode", "sandbox", "state"]);
+	assert.deepEqual(YAML.parse(text), ["virtual:codemode", "virtual:sandbox", "virtual:state"]);
 });
 
 test("gives each module a package.json naming it", async () => {
-	const { text } = await run(`import { readJson } from "sandbox";
+	const { text } = await run(`import { readJson } from "virtual:sandbox";
 
 export default async function () {
-	return readJson({ path: "/node_modules/state/package.json" });
+	return readJson({ path: "/node_modules/virtual:state/package.json" });
 }`);
 	assert.deepEqual(YAML.parse(text), {
-		name: "state",
+		name: "virtual:state",
 		description: "The host filesystem, under the permissions of the user running the server.",
 		types: "index.d.ts",
 	});
 });
 
 test("declares every export of a module in its index.d.ts", async () => {
-	const { text } = await run(`import { readFile } from "sandbox";
+	const { text } = await run(`import { readFile } from "virtual:sandbox";
 
 export default async function () {
-	const declarations = await readFile({ path: "/node_modules/state/index.d.ts" });
+	const declarations = await readFile({ path: "/node_modules/virtual:state/index.d.ts" });
 	return { length: declarations.length, tail: declarations.slice(-40) };
 }`);
 	const parsed = YAML.parse(text) as { length: number; tail: string };
@@ -63,11 +63,11 @@ export default async function () {
 });
 
 test("names the sandbox module in its own declarations", async () => {
-	const { text } = await run(`import { searchFiles } from "sandbox";
+	const { text } = await run(`import { searchFiles } from "virtual:sandbox";
 
 const lines = async (query) => {
 	const hits = await searchFiles({
-		pattern: "/node_modules/sandbox/index.d.ts",
+		pattern: "/node_modules/virtual:sandbox/index.d.ts",
 		query,
 		options: { caseSensitive: true },
 	});
@@ -92,10 +92,10 @@ export default async function () {
 });
 
 test("leaves the state module declaring state", async () => {
-	const { text } = await run(`import { searchFiles } from "sandbox";
+	const { text } = await run(`import { searchFiles } from "virtual:sandbox";
 
 export default async function () {
-	const hits = await searchFiles({ pattern: "/node_modules/state/index.d.ts", query: "declare const" });
+	const hits = await searchFiles({ pattern: "/node_modules/virtual:state/index.d.ts", query: "declare const" });
 
 	return hits.flatMap((hit) => hit.matches.map((match) => match.lineText));
 }`);
@@ -103,20 +103,20 @@ export default async function () {
 });
 
 test("searches the declarations like any other files", async () => {
-	const { text } = await run(`import { searchFiles } from "sandbox";
+	const { text } = await run(`import { searchFiles } from "virtual:sandbox";
 
 export default async function () {
 	const hits = await searchFiles({ pattern: "/node_modules/*/index.d.ts", query: "replaceInFiles(args:" });
 	return hits.map((hit) => hit.path).sort();
 }`);
 	assert.deepEqual(YAML.parse(text), [
-		"/node_modules/sandbox/index.d.ts",
-		"/node_modules/state/index.d.ts",
+		"/node_modules/virtual:sandbox/index.d.ts",
+		"/node_modules/virtual:state/index.d.ts",
 	]);
 });
 
 test("writes to /workspace without touching the host disk", async () => {
-	const { text } = await run(`import { writeFile, readFile } from "sandbox";
+	const { text } = await run(`import { writeFile, readFile } from "virtual:sandbox";
 
 export default async function () {
 	await writeFile({ path: "/workspace/probe.txt", content: "written in memory" });
@@ -127,12 +127,12 @@ export default async function () {
 });
 
 test("keeps /workspace between executions", async () => {
-	await run(`import { writeFile } from "sandbox";
+	await run(`import { writeFile } from "virtual:sandbox";
 
 export default async function () {
 	return writeFile({ path: "/workspace/carried.txt", content: "still here" });
 }`);
-	const { text } = await run(`import { readFile } from "sandbox";
+	const { text } = await run(`import { readFile } from "virtual:sandbox";
 
 export default async function () {
 	return readFile({ path: "/workspace/carried.txt" });
@@ -141,7 +141,7 @@ export default async function () {
 });
 
 test("keeps the host filesystem out of the sandbox filesystem", async () => {
-	const { text } = await run(`import { exists } from "sandbox";
+	const { text } = await run(`import { exists } from "virtual:sandbox";
 
 export default async function () {
 	return exists({ path: "/etc/passwd" });

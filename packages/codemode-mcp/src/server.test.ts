@@ -37,14 +37,98 @@ test("asks for an ES module in the code argument", async () => {
 	const properties = tools[0]?.inputSchema.properties as Record<string, { description: string }>;
 	assert.equal(
 		properties.code?.description,
-		"An ES module whose default export is the function to run",
+		"An ES module. It answers with what it exports, or with what its default export returns.",
 	);
+});
+
+test("gives every call a cwd it did not ask for, and lets it be overridden", async () => {
+	const given = await client.callTool({
+		name: "code",
+		arguments: { code: 'import { cwd } from "virtual:arguments";\n\nexport const seen = cwd;' },
+	});
+	const overridden = await client.callTool({
+		name: "code",
+		arguments: {
+			code: 'import { cwd } from "virtual:arguments";\n\nexport const seen = cwd;',
+			arguments: { cwd: "/elsewhere" },
+		},
+	});
+
+	assert.equal((given.content as { text: string }[])[0]?.text, `seen: ${process.cwd()}\n`);
+	assert.equal((overridden.content as { text: string }[])[0]?.text, "seen: /elsewhere\n");
+});
+
+test("serves a call's arguments as a module it imports", async () => {
+	const result = await client.callTool({
+		name: "code",
+		arguments: {
+			code: 'import { count } from "virtual:arguments";\n\nexport const doubled = count * 2;',
+			arguments: { count: 21 },
+		},
+	});
+
+	assert.deepEqual(result.content, [
+		{ type: "text", text: "doubled: 42\n", _meta: { "codemode/encoding": "yaml" } },
+	]);
+});
+
+test("offers summary and arguments as optional", async () => {
+	const { tools } = await client.listTools();
+	const schema = tools[0]?.inputSchema as { required?: string[]; properties: Record<string, unknown> };
+
+	assert.deepEqual(schema.required, ["code"]);
+	assert.equal(typeof schema.properties.summary, "object");
+	assert.equal(typeof schema.properties.arguments, "object");
+});
+
+test("offers showCode as an optional opt-in, so a call that omits it still runs", async () => {
+	const { tools } = await client.listTools();
+	const schema = tools[0]?.inputSchema as {
+		properties: Record<string, { type: string; description: string }>;
+		required?: string[];
+	};
+
+	assert.deepEqual(schema.properties.showCode, {
+		type: "boolean",
+		description:
+			"Draw the module in the transcript, line by line, in place of the one escaped line a tool row shows.",
+	});
+	assert.deepEqual(schema.required, ["code"]);
+});
+
+test("runs a call that asks for the module to be shown", async () => {
+	const result = await client.callTool({
+		name: "code",
+		arguments: { code: "export default async function () { return 2 + 2; }", showCode: true },
+	});
+
+	assert.deepEqual(result.content, [
+		{ type: "text", text: "4", _meta: { "codemode/encoding": "text" } },
+	]);
+});
+
+test("says which encoding a result carries, so a renderer need not guess", async () => {
+	const structured = await client.callTool({
+		name: "code",
+		arguments: { code: "export default async function () { return { a: 1 }; }" },
+	});
+	const string = await client.callTool({
+		name: "code",
+		arguments: { code: 'export default async function () { return "Title: a page"; }' },
+	});
+
+	assert.deepEqual(structured.content, [
+		{ type: "text", text: "a: 1\n", _meta: { "codemode/encoding": "yaml" } },
+	]);
+	assert.deepEqual(string.content, [
+		{ type: "text", text: "Title: a page", _meta: { "codemode/encoding": "text" } },
+	]);
 });
 
 test("bootstraps from the sandbox filesystem instead of declaring the capabilities", async () => {
 	const { tools } = await client.listTools();
 	const text = String(tools[0]?.description ?? "");
-	assert.ok(text.includes('import { readdir, readFile } from "sandbox";'));
+	assert.ok(text.includes('import { readdir } from "virtual:sandbox";'));
 	assert.ok(text.includes("/node_modules"));
 	assert.ok(text.includes("/workspace"));
 	assert.equal(text.includes("declare const state"), false);
