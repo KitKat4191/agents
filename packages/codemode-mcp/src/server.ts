@@ -3,10 +3,10 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 
-import YAML from "yaml";
 import { z } from "zod";
 
 import { capabilityServer } from "./capabilities.ts";
+import { split, textPart } from "./content.ts";
 import { description } from "./describe.ts";
 import { type Sandbox, publish } from "codemode-sandbox";
 
@@ -30,36 +30,6 @@ interface RegisteredTool {
 
 interface Registry {
 	_registeredTools: Record<string, RegisteredTool | undefined>;
-}
-
-/* Matches the budget codemode's own responseText() applies before this sees the text. */
-const maxResponseChars = 24_000;
-
-function parseJson(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return undefined;
-	}
-}
-
-/*
- * A structured result arrives as pretty JSON while a string arrives bare, so the only way to
- * tell them apart afterwards is whether the text is exactly what JSON.stringify would produce.
- * A .json file read through readFile is a string and must survive untouched; its trailing
- * newline is what keeps it from matching.
- */
-function asYaml(text: string): { text: string; encoding: "yaml" | "text" } {
-	const value = parseJson(text);
-
-	if (typeof value !== "object" || !value) return { text, encoding: "text" };
-	if (JSON.stringify(value, undefined, 2) !== text) return { text, encoding: "text" };
-
-	const encoded = YAML.stringify(value);
-
-	return encoded.length <= maxResponseChars
-		? { text: encoded, encoding: "yaml" }
-		: { text, encoding: "text" };
 }
 
 /* Probe for how Claude Code renders an MCP image content part. Remove when answered. */
@@ -173,12 +143,10 @@ async function marked(
 
 	return {
 		...result,
-		content: result.content?.map((part) => {
-			if (part.type !== "text" || part.text === undefined) return part;
+		content: result.content?.flatMap((entry) => {
+			if (entry.type !== "text" || entry.text === undefined) return entry;
 
-			const { text, encoding } = asYaml(part.text);
-
-			return { ...part, text, _meta: { "codemode/encoding": encoding } };
+			return split(entry.text) ?? [textPart(entry.text)];
 		}),
 	};
 }
