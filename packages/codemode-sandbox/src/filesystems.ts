@@ -68,8 +68,13 @@ function declaredAs(types: string, name: string): string {
  * a bare specifier resolves to, a package.json naming it, and the declarations its
  * "types" field points at. Reading it is how the agent learns what it can import.
  */
+/*
+ * `name` is the specifier a module is imported by; `namespace` is the identifier its declarations
+ * declare. They differ because `virtual:state` names a host binding but is not a valid identifier.
+ */
 export async function publish(module: {
 	name: string;
+	namespace: string;
 	description: string;
 	types: string;
 }): Promise<void> {
@@ -83,19 +88,21 @@ export async function publish(module: {
 	].join("\n");
 
 	await memory.writeFile(`${home}/package.json`, `${JSON.stringify(manifest, undefined, "\t")}\n`);
-	await memory.writeFile(`${home}/index.d.ts`, header + declaredAs(module.types, module.name));
+	await memory.writeFile(`${home}/index.d.ts`, header + declaredAs(module.types, module.namespace));
 }
 
 await memory.mkdir("/workspace", { recursive: true });
 
 await publish({
-	name: "state",
+	name: "virtual:state",
+	namespace: "state",
 	description: "The host filesystem, under the permissions of the user running the server.",
 	types: host.types ?? "",
 });
 
 await publish({
-	name: "sandbox",
+	name: "virtual:sandbox",
+	namespace: "sandbox",
 	description: "This filesystem: in memory, never on the host disk, and kept between calls.",
 	types: sandbox.types ?? "",
 });

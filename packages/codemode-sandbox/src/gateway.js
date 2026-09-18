@@ -65,15 +65,24 @@ export default class extends WorkerEntrypoint {
 `;
 }
 
-function sandboxModules(code, names, timeoutMs) {
+function argumentsModule(args) {
+	return Object.entries(args)
+		.filter(([name]) => identifier.test(name))
+		.map(([name, value]) => `export const ${name} = ${JSON.stringify(value)};`)
+		.join("\n");
+}
+
+function sandboxModules({ code, names, timeoutMs, args }) {
 	const modules = {
 		"executor.js": { js: entrypointModule(timeoutMs) },
 		"main.js": { js: code },
 	};
 
 	for (const [provider, methods] of Object.entries(names)) {
-		modules[provider] = { js: capabilityModule(provider, methods) };
+		modules[`virtual:${provider}`] = { js: capabilityModule(provider, methods) };
 	}
+
+	if (args) modules["virtual:arguments"] = { js: argumentsModule(args) };
 
 	return modules;
 }
@@ -103,10 +112,10 @@ async function evaluate(env, modules) {
 
 export default {
 	async fetch(request, env) {
-		const { code, names, timeoutMs } = await request.json();
+		const { code, names, args, timeoutMs } = await request.json();
 
 		try {
-			return Response.json(await evaluate(env, sandboxModules(code, names, timeoutMs)));
+			return Response.json(await evaluate(env, sandboxModules({ code, names, timeoutMs, args })));
 		} catch (error) {
 			return Response.json({ result: undefined, error: message(error) });
 		}

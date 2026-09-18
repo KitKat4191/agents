@@ -40,18 +40,22 @@ export class Sandbox {
 		this.#configured = options.providers ?? [];
 	}
 
-	execute = async (code: string, providers: ResolvedProvider[]): Promise<ExecuteResult> => {
+	execute = async (
+		code: string,
+		providers: ResolvedProvider[],
+		args?: Record<string, unknown>,
+	): Promise<ExecuteResult> => {
 		this.#providers = [...this.#configured, ...providers];
 
 		const names = Object.fromEntries(
 			this.#providers.map((provider) => [provider.name, Object.keys(provider.fns)]),
 		);
-		const prepared = prepare(code, names);
+		const prepared = prepare(code, { ...names, ...(args ? { arguments: Object.keys(args) } : {}) });
 
 		if ("error" in prepared) return { result: undefined, error: prepared.error };
 
 		try {
-			return await this.#dispatch(prepared.source, names);
+			return await this.#dispatch(prepared.source, names, args);
 		} catch (error) {
 			await this.dispose();
 			return { result: undefined, error: errorText(error) };
@@ -63,10 +67,14 @@ export class Sandbox {
 		this.#runtime = undefined;
 	}
 
-	async #dispatch(code: string, names: Record<string, string[]>): Promise<ExecuteResult> {
+	async #dispatch(
+		code: string,
+		names: Record<string, string[]>,
+		args?: Record<string, unknown>,
+	): Promise<ExecuteResult> {
 		const response = await this.#instance().dispatchFetch("http://sandbox/", {
 			method: "POST",
-			body: JSON.stringify({ code, names, timeoutMs: this.#timeoutMs }),
+			body: JSON.stringify({ code, names, args, timeoutMs: this.#timeoutMs }),
 			signal: AbortSignal.timeout(this.#timeoutMs + backstopGraceMs),
 		});
 
