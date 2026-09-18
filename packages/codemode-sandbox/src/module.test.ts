@@ -17,9 +17,21 @@ function source(code: string) {
 	return "source" in prepared ? prepared.source : prepared.error;
 }
 
+function rewritten(code: string): string {
+	const prepared = prepare(code, capabilities);
+
+	if ("error" in prepared) throw new Error(prepared.error);
+
+	return prepared.source;
+}
+
+function lineOf(rows: string[], needle: string): number {
+	return rows.findIndex((row) => row.includes(needle)) + 1;
+}
+
 test("passes a module that imports a capability and exports a default function", () => {
 	const code =
-		'import { readFile } from "state";\n\nexport default async () => readFile({ path: "/x" });';
+		'import { readFile } from "virtual:state";\n\nexport default async () => readFile({ path: "/x" });';
 
 	assert.equal(source(code), code);
 });
@@ -40,59 +52,61 @@ test("reports a syntax error with its position", () => {
 	);
 });
 
-test("rejects a module with no default export", () => {
-	assert.equal(
-		fault("6 * 7"),
-		'the code must be an ES module with a default export, e.g. "export default async function () { ... }"',
-	);
+/*
+ * A default export is optional: a module that is a list of statements answers with what it
+ * exports, and one that exports a function has it called instead.
+ */
+test("accepts a module with no default export", () => {
+	assert.equal(fault('import { readFile } from "virtual:state";\n\nawait readFile({ path: "/x" });'), undefined);
 });
 
 test("rejects an import from anything but a capability", () => {
 	assert.equal(
 		fault('import { readFileSync } from "node:fs";\n\nexport default async () => readFileSync;'),
-		'no capability module named "node:fs" (available: state, sandbox, codemode)',
+		'no capability module named "node:fs" (available: virtual:state, virtual:sandbox, virtual:codemode)',
 	);
 });
 
 test("rejects an import of a name the capability does not export", () => {
 	assert.equal(
-		fault('import { nope } from "state";\n\nexport default async () => nope;'),
-		'"state" has no export named "nope"',
+		fault('import { nope } from "virtual:state";\n\nexport default async () => nope;'),
+		'"virtual:state" has no export named "nope"',
 	);
 });
 
 test("rejects a default import from a capability", () => {
 	assert.equal(
-		fault('import state from "state";\n\nexport default async () => state;'),
-		'"state" has no default export; import the methods by name',
+		fault('import state from "virtual:state";\n\nexport default async () => state;'),
+		'"virtual:state" has no default export; import the methods by name',
 	);
 });
 
 test("accepts a namespace import from a capability", () => {
 	const code =
-		'import * as state from "state";\n\nexport default async () => state.glob({ pattern: "*" });';
+		'import * as state from "virtual:state";\n\nexport default async () => state.glob({ pattern: "*" });';
 
 	assert.equal(source(code), code);
 });
 
-test("rejects await at module top level", () => {
+/*
+ * Workerd allows top-level await; what it refuses is asynchronous I/O in module scope, which a
+ * capability call is. The rewrite moves the work into a handler, which is what it insists on.
+ */
+test("allows await at module top level", () => {
 	const code = [
-		'import { readFile } from "state";',
+		"const value = await Promise.resolve(7);",
 		"",
-		'const body = await readFile({ path: "/x" });',
-		"",
-		"export default async () => body;",
+		"export default async function () {",
+		"\treturn value * 6;",
+		"}",
 	].join("\n");
 
-	assert.equal(
-		fault(code),
-		"await is not allowed at module top level; move it inside the default export",
-	);
+	assert.equal(fault(code), undefined);
 });
 
 test("leaves await inside a nested function alone", () => {
 	const code = [
-		'import { readFile } from "state";',
+		'import { readFile } from "virtual:state";',
 		"",
 		"function load(path) {",
 		"\treturn (async () => await readFile({ path }))();",
@@ -104,4 +118,138 @@ test("leaves await inside a nested function alone", () => {
 	].join("\n");
 
 	assert.equal(source(code), code);
+});
+
+test("leaves a module without top-level await untouched", () => {
+	const code = ['import { readFile } from "virtual:state";', "", "export default async () => readFile;"].join(
+		"\n",
+	);
+
+	assert.equal(rewritten(code), code);
+});
+
+test("moves top-level await into the default export", () => {
+	const code = [
+		'import { readFile } from "virtual:state";',
+		"",
+		'const text = await readFile({ path: "/x" });',
+		"",
+		"export default async function () {",
+		"\treturn text.length;",
+		"}",
+	].join("\n");
+	const out = rewritten(code);
+
+	assert.match(out, /^import \{ readFile \} from "virtual:state";/u);
+	assert.match(out, /export default async function \(\) \{ const text = await readFile/u);
+});
+
+/*
+ * The rewrite splices the original text rather than rebuilding it from statements, so a line the
+ * agent wrote keeps its number and the line workerd names in a stack trace is the line they read.
+ */
+test("keeps every line at the number the agent wrote it on", () => {
+	const code = [
+		'import { readFile } from "virtual:state";',
+		"",
+		'const host = await readFile({ path: "/x" });',
+		"",
+		"export const length = host.length;",
+		"",
+		'throw new Error("boom");',
+	].join("\n");
+
+	const before = code.split("\n");
+	const after = rewritten(code).split("\n");
+
+	assert.equal(lineOf(after, "await readFile"), lineOf(before, "await readFile"));
+	assert.equal(lineOf(after, "host.length"), lineOf(before, "host.length"));
+	assert.equal(lineOf(after, "throw new Error"), lineOf(before, "throw new Error"));
+});
+
+test("keeps a named export as a module-scope binding, assigned inside", () => {
+	const code = [
+		'import { readFile } from "virtual:state";',
+		"",
+		'export const host = await readFile({ path: "/x" });',
+		"",
+		"export default async function () {",
+		"\treturn host;",
+		"}",
+	].join("\n");
+	const out = rewritten(code);
+
+	assert.match(out, /export let host;/u);
+	assert.match(out, /\(host = await readFile\(\{ path: "\/x" \}\)\);/u);
+});
+
+/*
+ * A module answers with what it exports. A default export is the answer on its own; otherwise the
+ * named exports are, which is what makes `export const { description } = ...` read as the result.
+ */
+test("answers with the named exports", () => {
+	const code = [
+		'import { readFile } from "virtual:state";',
+		"",
+		'export const host = await readFile({ path: "/x" });',
+		"export const length = host.length;",
+	].join("\n");
+	const out = rewritten(code);
+
+	assert.match(out, /export let host;/u);
+	assert.match(out, /export let length;/u);
+	assert.match(out, /\treturn \{ host, length \};/u);
+});
+
+test("unpacks a destructuring export into its names", () => {
+	const code = [
+		'import { readFile } from "virtual:state";',
+		"",
+		'export const { description, version } = JSON.parse(await readFile({ path: "/p" }));',
+	].join("\n");
+	const out = rewritten(code);
+
+	assert.match(out, /export let description;/u);
+	assert.match(out, /export let version;/u);
+	assert.match(out, /\(\{ description, version \} = JSON\.parse\(await readFile\(\{ path: "\/p" \}\)\)\);/u);
+	assert.match(out, /\treturn \{ description, version \};/u);
+});
+
+test("answers with undefined when a module exports nothing", () => {
+	const code = ['import { readFile } from "virtual:state";', "", 'await readFile({ path: "/x" });'].join("\n");
+
+	assert.match(rewritten(code), /\treturn undefined;/u);
+});
+
+test("still calls a default export when the module has one", () => {
+	const code = [
+		"const value = await Promise.resolve(7);",
+		"",
+		"export default async function () {",
+		"\treturn value;",
+		"}",
+	].join("\n");
+
+	assert.match(rewritten(code), /const __agent = async function \(\) \{/u);
+});
+
+/*
+ * Every line of a moved statement is spliced as written. Indenting them put a tab inside each
+ * line of a template literal, which changed the text the module built without failing anything.
+ */
+test("does not reindent a moved template literal", () => {
+	const code = [
+		'import { readFile } from "virtual:state";',
+		"",
+		'const name = await readFile({ path: "/x" });',
+		"",
+		"const message = `hello",
+		"world`;",
+		"",
+		"export default async function () {",
+		"\treturn message + name;",
+		"}",
+	].join("\n");
+
+	assert.match(rewritten(code), /^world`;$/mu);
 });
