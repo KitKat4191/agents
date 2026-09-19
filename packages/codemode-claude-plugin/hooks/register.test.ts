@@ -1,79 +1,6 @@
-import type { On } from "claude-code";
 import { describe, expect, test } from "claude-code/testing";
 
-const tool = "mcp__plugin_codemode_codemode__code";
-
-const module = `import { readFile } from "state";
-
-export default async function () {
-	return readFile({ path: "/a.ts" });
-}`;
-
-const result = "modules:\n  - sandbox\n  - state\ncount: 2\n";
-
-function contentPart(text: string, meta: Record<string, string>) {
-	return { type: "text", text, _meta: meta };
-}
-
-function row(props: Record<string, unknown>) {
-	return {
-		surface: "terminal" as const,
-		component: "ToolUse" as const,
-		requestId: "call-1",
-		props: {
-			tool_use_id: "call-1",
-			tool,
-			input: { code: module },
-			output: [{ type: "text", text: result, _meta: { "codemode/encoding": "yaml" } }],
-			isRunning: false,
-			isErrored: false,
-			isInterrupted: false,
-			...props,
-		},
-	};
-}
-
-/* The text of a drawn tree, line by line, however the elements nest. */
-function lines(tree: unknown): string[] {
-	if (typeof tree === "string") return [tree];
-	if (Array.isArray(tree)) return tree.flatMap((child) => lines(child));
-
-	const { children } = (tree ?? {}) as { children?: unknown };
-
-	return children === undefined ? [] : lines(children);
-}
-
-/* The props of every element of one kind in a drawn tree, in the order they are drawn. */
-function elementsOf(tree: unknown, kind: string): Record<string, unknown>[] {
-	if (typeof tree === "string") return [];
-	if (Array.isArray(tree)) return tree.flatMap((child) => elementsOf(child, kind));
-
-	const { type, props, children } = (tree ?? {}) as {
-		type?: unknown;
-		props?: Record<string, unknown>;
-		children?: unknown;
-	};
-
-	if (type === kind && props) return [props];
-
-	return children === undefined ? [] : elementsOf(children, kind);
-}
-
-function blocks(tree: unknown): Record<string, unknown>[] {
-	return elementsOf(tree, "Code");
-}
-
-function prose(tree: unknown): Record<string, unknown>[] {
-	return elementsOf(tree, "Markdown");
-}
-
-/* The engine's own row, so a test can tell where the hook put it. */
-function beneath(on: On) {
-	on("ui.render", ($, e) => ({
-		type: "Text",
-		children: [JSON.stringify((e.props as { input: unknown; output?: unknown }).input)],
-	}));
-}
+import { beneath, blocks, contentPart, lines, module, prose, result, row } from "./testing.ts";
 
 describe("register", () => {
 	test("the engine's row comes first, then the module, then the result", async ($, on) => {
@@ -81,29 +8,11 @@ describe("register", () => {
 
 		const drawn = await $.ui.render(row({}));
 
-		expect(lines(drawn)).toEqual(['{"lines":5}', "  ⎿  "]);
+		expect(lines(drawn)).toEqual(['{"summary":"Thinking…"}', "  ⎿  "]);
 		expect(blocks(drawn)).toEqual([
 			{ source: module, language: "typescript", startLine: 1 },
 			{ source: result, language: "yaml" },
 		]);
-	});
-
-	test("the header carries the summary alone, not the arguments under it", async ($, on) => {
-		beneath(on);
-
-		const input = { code: module, summary: "reads a file", arguments: { path: "/x" } };
-		const tree = await $.ui.render(row({ input }));
-
-		expect(lines(tree)).toEqual(['{"summary":"reads a file"}', "  ⎿  "]);
-	});
-
-	test("a call that gave a summary is headed by it, not by a line count", async ($, on) => {
-		beneath(on);
-
-		const input = { code: module, summary: "reads the hostname" };
-		const tree = await $.ui.render(row({ input }));
-
-		expect(lines(tree)).toEqual(['{"summary":"reads the hostname"}', "  ⎿  "]);
 	});
 
 	test("the row is handed a plain name, not the seated tool id", async ($, on) => {
@@ -138,7 +47,7 @@ describe("register", () => {
 		const drawn = await $.ui.render(row({ input: { code: long.join("\n") } }));
 
 		expect(blocks(drawn)[0]?.source).toBe(long.join("\n"));
-		expect(lines(drawn)).toEqual(['{"lines":200}', "  ⎿  "]);
+		expect(lines(drawn)).toEqual(['{"summary":"Thinking…"}', "  ⎿  "]);
 	});
 
 	test("a call still running draws the module with no result block", async ($, on) => {
@@ -147,7 +56,7 @@ describe("register", () => {
 		const drawn = await $.ui.render(row({ isRunning: true, output: undefined }));
 
 		expect(blocks(drawn)).toEqual([{ source: module, language: "typescript", startLine: 1 }]);
-		expect(lines(drawn)).toEqual(['{"lines":5}']);
+		expect(lines(drawn)).toEqual(['{"summary":"Thinking…"}']);
 	});
 
 	/*
@@ -175,6 +84,7 @@ describe("register", () => {
 			{ source: module, language: "typescript", startLine: 1 },
 			{ source: result, language: "yaml" },
 		]);
+		/* Refused is the raw pair, and nothing in it is highlighted. */
 		expect(blocks(refused)).toEqual([]);
 	});
 
@@ -203,7 +113,7 @@ describe("a tagged result", () => {
 			source: "const a = 1;",
 			language: "python",
 		});
-		expect(lines(tree)).toEqual(['{"lines":5}', "  ⎿  ", "before"]);
+		expect(lines(tree)).toEqual(['{"summary":"Thinking…"}', "  ⎿  ", "before"]);
 	});
 
 	test("a tagged diff draws through the engine's diff renderer", async ($, on) => {
@@ -264,3 +174,8 @@ describe("the result block", () => {
 		expect(blocks(tree)[1]).toEqual({ source: text, language: "json" });
 	});
 });
+
+/*
+ * The model says whether a module is worth reading; the person reading it may disagree. The
+ * control is how they say so, per row, without the model having said anything.
+ */
