@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { prepare } from "./module.ts";
 
-const capabilities = { state: ["readFile", "glob"], sandbox: ["readFile", "readdir"], codemode: ["sh"] };
+const capabilities = { fs: ["readFile", "glob"], codemode: ["sh"] };
 
 function fault(code: string) {
 	const prepared = prepare(code, capabilities);
@@ -31,7 +31,7 @@ function lineOf(rows: string[], needle: string): number {
 
 test("passes a module that imports a capability and exports a default function", () => {
 	const code =
-		'import { readFile } from "virtual:state";\n\nexport default async () => readFile({ path: "/x" });';
+		'import { readFile } from "virtual:fs";\n\nexport default async () => readFile({ path: "/x" });';
 
 	assert.equal(source(code), code);
 });
@@ -57,33 +57,33 @@ test("reports a syntax error with its position", () => {
  * exports, and one that exports a function has it called instead.
  */
 test("accepts a module with no default export", () => {
-	assert.equal(fault('import { readFile } from "virtual:state";\n\nawait readFile({ path: "/x" });'), undefined);
+	assert.equal(fault('import { readFile } from "virtual:fs";\n\nawait readFile({ path: "/x" });'), undefined);
 });
 
 test("rejects an import from anything but a capability", () => {
 	assert.equal(
 		fault('import { readFileSync } from "node:fs";\n\nexport default async () => readFileSync;'),
-		'no capability module named "node:fs" (available: virtual:state, virtual:sandbox, virtual:codemode)',
+		'no capability module named "node:fs" (available: virtual:fs, virtual:codemode)',
 	);
 });
 
 test("rejects an import of a name the capability does not export", () => {
 	assert.equal(
-		fault('import { nope } from "virtual:state";\n\nexport default async () => nope;'),
-		'"virtual:state" has no export named "nope"',
+		fault('import { nope } from "virtual:fs";\n\nexport default async () => nope;'),
+		'"virtual:fs" has no export named "nope"',
 	);
 });
 
 test("rejects a default import from a capability", () => {
 	assert.equal(
-		fault('import state from "virtual:state";\n\nexport default async () => state;'),
-		'"virtual:state" has no default export; import the methods by name',
+		fault('import state from "virtual:fs";\n\nexport default async () => state;'),
+		'"virtual:fs" has no default export; import the methods by name',
 	);
 });
 
 test("accepts a namespace import from a capability", () => {
 	const code =
-		'import * as state from "virtual:state";\n\nexport default async () => state.glob({ pattern: "*" });';
+		'import * as state from "virtual:fs";\n\nexport default async () => state.glob({ pattern: "*" });';
 
 	assert.equal(source(code), code);
 });
@@ -106,7 +106,7 @@ test("allows await at module top level", () => {
 
 test("leaves await inside a nested function alone", () => {
 	const code = [
-		'import { readFile } from "virtual:state";',
+		'import { readFile } from "virtual:fs";',
 		"",
 		"function load(path) {",
 		"\treturn (async () => await readFile({ path }))();",
@@ -154,7 +154,7 @@ test("binds a default export the rewrite moves, without doubling its semicolon",
 });
 
 test("leaves a module without top-level await untouched", () => {
-	const code = ['import { readFile } from "virtual:state";', "", "export default async () => readFile;"].join(
+	const code = ['import { readFile } from "virtual:fs";', "", "export default async () => readFile;"].join(
 		"\n",
 	);
 
@@ -163,7 +163,7 @@ test("leaves a module without top-level await untouched", () => {
 
 test("moves top-level await into the default export", () => {
 	const code = [
-		'import { readFile } from "virtual:state";',
+		'import { readFile } from "virtual:fs";',
 		"",
 		'const text = await readFile({ path: "/x" });',
 		"",
@@ -173,7 +173,7 @@ test("moves top-level await into the default export", () => {
 	].join("\n");
 	const out = rewritten(code);
 
-	assert.match(out, /^import \{ readFile \} from "virtual:state";/u);
+	assert.match(out, /^import \{ readFile \} from "virtual:fs";/u);
 	assert.match(out, /export default async function \(\) \{ const text = await readFile/u);
 });
 
@@ -183,7 +183,7 @@ test("moves top-level await into the default export", () => {
  */
 test("keeps every line at the number the agent wrote it on", () => {
 	const code = [
-		'import { readFile } from "virtual:state";',
+		'import { readFile } from "virtual:fs";',
 		"",
 		'const host = await readFile({ path: "/x" });',
 		"",
@@ -202,7 +202,7 @@ test("keeps every line at the number the agent wrote it on", () => {
 
 test("keeps a named export as a module-scope binding, assigned inside", () => {
 	const code = [
-		'import { readFile } from "virtual:state";',
+		'import { readFile } from "virtual:fs";',
 		"",
 		'export const host = await readFile({ path: "/x" });',
 		"",
@@ -222,7 +222,7 @@ test("keeps a named export as a module-scope binding, assigned inside", () => {
  */
 test("answers with the named exports", () => {
 	const code = [
-		'import { readFile } from "virtual:state";',
+		'import { readFile } from "virtual:fs";',
 		"",
 		'export const host = await readFile({ path: "/x" });',
 		"export const length = host.length;",
@@ -236,7 +236,7 @@ test("answers with the named exports", () => {
 
 test("unpacks a destructuring export into its names", () => {
 	const code = [
-		'import { readFile } from "virtual:state";',
+		'import { readFile } from "virtual:fs";',
 		"",
 		'export const { description, version } = JSON.parse(await readFile({ path: "/p" }));',
 	].join("\n");
@@ -249,7 +249,7 @@ test("unpacks a destructuring export into its names", () => {
 });
 
 test("answers with undefined when a module exports nothing", () => {
-	const code = ['import { readFile } from "virtual:state";', "", 'await readFile({ path: "/x" });'].join("\n");
+	const code = ['import { readFile } from "virtual:fs";', "", 'await readFile({ path: "/x" });'].join("\n");
 
 	assert.match(rewritten(code), /\treturn undefined;/u);
 });
@@ -272,7 +272,7 @@ test("still calls a default export when the module has one", () => {
  */
 test("does not reindent a moved template literal", () => {
 	const code = [
-		'import { readFile } from "virtual:state";',
+		'import { readFile } from "virtual:fs";',
 		"",
 		'const name = await readFile({ path: "/x" });',
 		"",

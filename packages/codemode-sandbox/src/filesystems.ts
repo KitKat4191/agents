@@ -1,4 +1,7 @@
-import { FileSystemStateBackend, InMemoryFs } from "@cloudflare/shell";
+import { FileSystemStateBackend } from "@cloudflare/shell";
+import { mkdir, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { resolveProvider, stateToolsFromBackend } from "./codemode.ts";
 import { exportable } from "./exportable.ts";
@@ -6,33 +9,30 @@ import type { ResolvedProvider } from "./executor.ts";
 import { NodeFileSystem } from "./node-fs.ts";
 
 const host = stateToolsFromBackend(new FileSystemStateBackend(new NodeFileSystem()));
-const memory = new InMemoryFs();
-const sandbox = stateToolsFromBackend(new FileSystemStateBackend({ fs: memory }));
 
-export function stateProvider(): ResolvedProvider {
-	return resolveProvider(host);
-}
-
-export function sandboxProvider(): ResolvedProvider {
-	return resolveProvider({ ...sandbox, name: "sandbox" });
+/*
+ * The filesystem, and it is the real one: the same files a shell sees, at the same paths. There
+ * is no second one to choose between, which is the whole point — a path the agent computes means
+ * one thing to every capability that takes one, and to anything `sh` starts.
+ */
+export function fsProvider(): ResolvedProvider {
+	return resolveProvider({ ...host, name: "fs" });
 }
 
 interface Module {
 	/* The specifier a module is imported by. */
 	name: string;
-	/* The identifier its declarations declare, since "virtual:state" is not a valid one. */
+	/* The identifier its declarations declare, since "virtual:fs" is not a valid one. */
 	namespace: string;
-	description: string;
 	types: string;
 	/* The names it exports, which is the list the isolate's own module is generated from. */
 	methods: string[];
 }
 
 /*
- * @cloudflare/shell writes one set of declarations, naming "state" in the section banner, the
- * example call and the declared object itself. The sandbox filesystem serves that same stdlib,
- * so a module published under another name has to have those lines say so — and inside an
- * ambient module nothing may carry a `declare` of its own.
+ * @cloudflare/shell writes its declarations around the name "state" — the section banner, the
+ * example call and the declared object itself. What they describe here is the filesystem, so
+ * those lines say so; and inside an ambient module nothing may carry a `declare` of its own.
  */
 function declaredAs(types: string, name: string): string {
 	const heading = `// ── ${name} object `;
@@ -55,8 +55,8 @@ function declaredAs(types: string, name: string): string {
 }
 
 /*
- * What a module's index.d.ts says. It is a real module declaration, so the names it exports are
- * the names the module exports: both lists are `methods`, which is also what the isolate's own
+ * What a module's declaration file says. It is a real module declaration, so the names it exports
+ * are the names the module exports: both lists are `methods`, which is also what the isolate's own
  * copy of the module is generated from. Reading this is reading the module.
  */
 export function declarations(module: Module): string {
@@ -80,35 +80,52 @@ export function declarations(module: Module): string {
 }
 
 /*
- * A module's home on the sandbox filesystem, laid out the way Node would: the directory
- * a bare specifier resolves to, a package.json naming it, and the declarations its
- * "types" field points at. Reading it is how the agent learns what it can import.
+ * One directory per server process, on the real disk like everything else the agent touches: the
+ * scratch it is handed, and the declarations beside it. Nothing here is read-only — a read-only
+ * flag is theatre beside a shell, and a deleted declaration file comes back on the next start.
  */
-export async function publish(module: Module): Promise<void> {
-	const home = `/node_modules/${module.name}`;
-	const manifest = { name: module.name, description: module.description, types: "index.d.ts" };
+const home = join(tmpdir(), `codemode-${process.pid}`);
 
-	await memory.writeFile(`${home}/package.json`, `${JSON.stringify(manifest, undefined, "\t")}\n`);
-	await memory.writeFile(`${home}/index.d.ts`, declarations(module));
+export const paths = {
+	/* The agent's own directory; intermediate results belong here rather than in an answer. */
+	scratch: join(home, "workspace"),
+	/* One file per importable module, discoverable by listing it. */
+	declarations: join(home, "declarations"),
+};
+
+/* Everything this process laid down, for a short-lived one that would rather not leave it. */
+export async function discard(): Promise<void> {
+	await rm(home, { recursive: true, force: true });
 }
 
-await memory.mkdir("/workspace", { recursive: true });
+const registry: Module[] = [];
 
-const stateMethods = exportable(Object.keys(stateProvider().fns));
-const sandboxMethods = exportable(Object.keys(sandboxProvider().fns));
+/* Registering is pure. Nothing reaches the disk until something means to serve the tool. */
+export function register(module: Module): void {
+	registry.push(module);
+}
 
-await publish({
-	name: "virtual:state",
-	namespace: "state",
-	description: "The host filesystem, under the permissions of the user running the server.",
+/*
+ * Lay the two directories down and write one declaration file per registered module, named for
+ * the specifier it is imported by. Called once by whoever serves the tool — doing it at module
+ * scope instead left a directory behind for every process that so much as imported this file.
+ */
+export async function provision(): Promise<void> {
+	await mkdir(paths.scratch, { recursive: true });
+	await mkdir(paths.declarations, { recursive: true });
+
+	for (const module of registry) {
+		const file = join(paths.declarations, `${module.name.replace(":", "-")}.d.ts`);
+
+		await writeFile(file, declarations(module), "utf8");
+	}
+}
+
+const methods = exportable(Object.keys(fsProvider().fns));
+
+register({
+	name: "virtual:fs",
+	namespace: "fs",
 	types: host.types ?? "",
-	methods: stateMethods,
-});
-
-await publish({
-	name: "virtual:sandbox",
-	namespace: "sandbox",
-	description: "This filesystem: in memory, never on the host disk, and kept between calls.",
-	types: sandbox.types ?? "",
-	methods: sandboxMethods,
+	methods,
 });

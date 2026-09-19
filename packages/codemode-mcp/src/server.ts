@@ -1,11 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { type Sandbox, shellProvider } from "codemode-sandbox";
+import { type Sandbox, paths, provision, shellProvider } from "codemode-sandbox";
 import { homedir } from "node:os";
 
 import { z } from "zod";
 
 import { parts } from "./content.ts";
-import { description } from "./describe.ts";
+import { describe } from "./describe.ts";
 
 const paramsSchema = {
 	arguments: z
@@ -36,17 +36,19 @@ const paramsSchema = {
  * what a module would otherwise ask the host for, so `virtual:arguments` always has something.
  */
 function defaults(): Record<string, unknown> {
-	return { cwd: process.cwd(), home: homedir(), platform: process.platform };
+	return { cwd: process.cwd(), home: homedir(), platform: process.platform, scratch: paths.scratch };
 }
 
-export function codeServer(executor: Sandbox): McpServer {
+export async function codeServer(executor: Sandbox): Promise<McpServer> {
 	const server = new McpServer({ name: "codemode", version: "1.0.0" });
 	const shell = shellProvider();
+
+	await provision();
 
 	server.registerTool(
 		"code",
 		{
-			description,
+			description: describe(paths),
 			// Claude Code defers MCP tools behind tool search unless a tool marks itself always-loaded.
 			// <https://code.claude.com/docs/en/mcp>
 			_meta: { "anthropic/alwaysLoad": true },

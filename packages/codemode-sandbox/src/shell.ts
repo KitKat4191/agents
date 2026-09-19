@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 
 import type { ResolvedProvider } from "./executor.ts";
 import { exportable } from "./exportable.ts";
-import { publish } from "./filesystems.ts";
+import { register } from "./filesystems.ts";
 
 const run = promisify(exec);
 
@@ -59,10 +59,9 @@ export function shellProvider(): ResolvedProvider {
 
 const methods = exportable(Object.keys(shellProvider().fns));
 
-await publish({
+register({
 	name: "virtual:codemode",
 	namespace: "codemode",
-	description: "A shell on the host, for what the two filesystems cannot do.",
 	types,
 	methods,
 });

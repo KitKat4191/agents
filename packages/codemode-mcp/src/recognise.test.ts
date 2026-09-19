@@ -1,15 +1,15 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { Sandbox, stateProvider } from "codemode-sandbox";
+import { Sandbox, discard, fsProvider } from "codemode-sandbox";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, test } from "node:test";
 
 import { codeServer } from "./server.ts";
 
-const sandbox = new Sandbox({ providers: [stateProvider()] });
+const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
-const wrapped = codeServer(sandbox);
+const wrapped = await codeServer(sandbox);
 const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 
 await wrapped.connect(serverTransport);
@@ -31,6 +31,7 @@ await new Promise<void>((resolve) => {
 const { port } = origin.address() as { port: number };
 
 after(async () => {
+	await discard();
 	await sandbox.dispose();
 	origin.close();
 });

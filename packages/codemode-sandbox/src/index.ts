@@ -8,7 +8,7 @@
  */
 export { truncateResponse, truncateResult } from "./codemode.ts";
 export { Sandbox, type ExecuteResult, type ResolvedProvider } from "./executor.ts";
-export { publish, sandboxProvider, stateProvider } from "./filesystems.ts";
+export { discard, fsProvider, paths, provision, register } from "./filesystems.ts";
 export { prepare, type Prepared } from "./module.ts";
 export { NodeFileSystem } from "./node-fs.ts";
 export { shellProvider } from "./shell.ts";

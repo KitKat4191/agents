@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { Sandbox, stateProvider } from "codemode-sandbox";
+import { Sandbox, discard, fsProvider, paths } from "codemode-sandbox";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
@@ -8,7 +8,7 @@ import { STATE_TYPES as stateTypes } from "@cloudflare/shell";
 
 import { codeServer } from "./server.ts";
 
-const sandbox = new Sandbox({ providers: [stateProvider()] });
+const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
 const wrapped = await codeServer(sandbox);
 const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
@@ -16,6 +16,7 @@ await wrapped.connect(serverTransport);
 await client.connect(clientTransport);
 
 after(async () => {
+	await discard();
 	await sandbox.dispose();
 });
 
@@ -108,12 +109,12 @@ test("runs a call that asks for the module to be shown", async () => {
 	]);
 });
 
-test("bootstraps from the sandbox filesystem instead of declaring the capabilities", async () => {
+test("bootstraps from the declaration files instead of declaring the capabilities", async () => {
 	const { tools } = await client.listTools();
 	const text = String(tools[0]?.description ?? "");
-	assert.ok(text.includes('import { readdir } from "virtual:sandbox";'));
-	assert.ok(text.includes("/node_modules"));
-	assert.ok(text.includes("/workspace"));
+	assert.ok(text.includes('import { readFile } from "virtual:fs";'));
+	assert.ok(text.includes(paths.declarations));
+	assert.equal(text.includes("virtual:sandbox"), false);
 	assert.equal(text.includes("declare const state"), false);
 	assert.equal(text.includes("declare const codemode"), false);
 });

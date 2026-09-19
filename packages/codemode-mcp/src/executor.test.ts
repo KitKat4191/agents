@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { Sandbox, stateProvider } from "codemode-sandbox";
+import { Sandbox, discard, fsProvider } from "codemode-sandbox";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { brotliCompressSync } from "node:zlib";
@@ -14,7 +14,7 @@ import YAML from "yaml";
 import { codeServer } from "./server.ts";
 
 const here = import.meta.dirname;
-const sandbox = new Sandbox({ timeoutMs: 30_000, providers: [stateProvider()] });
+const sandbox = new Sandbox({ timeoutMs: 30_000, providers: [fsProvider()] });
 
 const client = new Client({ name: "test", version: "1.0.0" });
 const wrapped = await codeServer(sandbox);
@@ -28,6 +28,7 @@ await mkdir(join(fixture, "nested"));
 await writeFile(join(fixture, "nested", "beta.txt"), "two\n");
 
 after(async () => {
+	await discard();
 	await sandbox.dispose();
 	await rm(fixture, { recursive: true });
 });
@@ -71,7 +72,7 @@ export default async function () {
 });
 
 test("reads a real file through a named import", async () => {
-	const { text } = await run(`import { readFile } from "virtual:state";
+	const { text } = await run(`import { readFile } from "virtual:fs";
 
 export default async function () {
 	return readFile({ path: ${quote(join(fixture, "alpha.txt"))} });
@@ -80,7 +81,7 @@ export default async function () {
 });
 
 test("globs the real filesystem, absolute and sorted", async () => {
-	const { text } = await run(`import { glob } from "virtual:state";
+	const { text } = await run(`import { glob } from "virtual:fs";
 
 export default async function () {
 	return glob({ pattern: ${quote(`${fixture}/**/*.txt`)} });
@@ -92,7 +93,7 @@ export default async function () {
 });
 
 test("searches every matching file in one call", async () => {
-	const { text } = await run(`import { searchFiles } from "virtual:state";
+	const { text } = await run(`import { searchFiles } from "virtual:fs";
 
 export default async function () {
 	const hits = await searchFiles({ pattern: ${quote(`${fixture}/**/*.txt`)}, query: "two" });
@@ -105,7 +106,7 @@ export default async function () {
 
 test("writes to real disk, creating parent directories", async () => {
 	const target = join(fixture, "created", "gamma.txt");
-	const { isError } = await run(`import { writeFile } from "virtual:state";
+	const { isError } = await run(`import { writeFile } from "virtual:fs";
 
 export default async function () {
 	return writeFile({ path: ${quote(target)}, content: "written" });
@@ -115,7 +116,7 @@ export default async function () {
 });
 
 test("rewrites a tree transactionally in one call", async () => {
-	const { text } = await run(`import { replaceInFiles } from "virtual:state";
+	const { text } = await run(`import { replaceInFiles } from "virtual:fs";
 
 export default async function () {
 	const result = await replaceInFiles({
@@ -133,7 +134,7 @@ export default async function () {
 test("leaves a pretty-printed .json file unconverted when read", async () => {
 	const file = `${here}/../../../.oxlintrc.json`;
 	const onDisk = await readFile(file, "utf8");
-	const { text } = await run(`import { readFile } from "virtual:state";
+	const { text } = await run(`import { readFile } from "virtual:fs";
 
 export default async function () {
 	return readFile({ path: ${quote(file)} });
@@ -152,7 +153,7 @@ export default async function () {
 });
 
 test("aggregates many capability calls into one small result", async () => {
-	const { text } = await run(`import { glob, readFile } from "virtual:state";
+	const { text } = await run(`import { glob, readFile } from "virtual:fs";
 
 export default async function () {
 	const paths = await glob({ pattern: ${quote(`${here}/*.ts`)} });
@@ -250,7 +251,7 @@ test("denies direct filesystem access from inside the sandbox", async () => {
 });
 
 test("state stays subject to operating system permissions", async () => {
-	const { text } = await run(`import { readFile } from "virtual:state";
+	const { text } = await run(`import { readFile } from "virtual:fs";
 
 export default async function () {
 	try {

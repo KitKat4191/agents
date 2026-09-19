@@ -1,29 +1,30 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import { promisify } from "node:util";
 
-import { declarations, sandboxProvider } from "./filesystems.ts";
+import { declarations, discard, paths, provision } from "./filesystems.ts";
 
 const run = promisify(execFile);
 const compiler = join(import.meta.dirname, "..", "node_modules", ".bin", "tsc");
 
-const published = (await sandboxProvider().fns.readFile!({
-	path: "/node_modules/virtual:state/index.d.ts",
-})) as string;
+await provision();
+
+const published = await readFile(join(paths.declarations, "virtual-fs.d.ts"), "utf8");
 
 const directories: string[] = [];
 
 after(async () => {
+	await discard();
 	await Promise.all(directories.map((directory) => rm(directory, { recursive: true })));
 });
 
 /*
  * The declarations are only real if a compiler can resolve them, so this asks one. Everything
- * below runs `tsc` over the published file and a module that imports from "virtual:state".
+ * below runs `tsc` over the published file and a module that imports from "virtual:fs".
  */
 async function typecheck(probe: string): Promise<string> {
 	const directory = await mkdtemp(join(tmpdir(), "codemode-types-"));
@@ -59,7 +60,7 @@ async function typecheck(probe: string): Promise<string> {
 
 test("a module that imports the capability by name compiles", async () => {
 	assert.equal(
-		await typecheck(`import { readFile, searchFiles } from "virtual:state";
+		await typecheck(`import { readFile, searchFiles } from "virtual:fs";
 
 export const text: Promise<string> = readFile({ path: "/x" });
 export const hits = searchFiles({ pattern: "*", query: "x", options: { caseSensitive: true } });
@@ -69,7 +70,7 @@ export const hits = searchFiles({ pattern: "*", query: "x", options: { caseSensi
 });
 
 test("an import of a name the module does not export is refused", async () => {
-	const output = await typecheck(`import { nope } from "virtual:state";
+	const output = await typecheck(`import { nope } from "virtual:fs";
 
 export const value = nope;
 `);
@@ -78,7 +79,7 @@ export const value = nope;
 });
 
 test("a wrong argument is refused", async () => {
-	const output = await typecheck(`import { readFile } from "virtual:state";
+	const output = await typecheck(`import { readFile } from "virtual:fs";
 
 export const text = readFile({ paths: "/x" });
 `);
@@ -87,7 +88,7 @@ export const text = readFile({ paths: "/x" });
 });
 
 test("a wrong return type is refused", async () => {
-	const output = await typecheck(`import { readFile } from "virtual:state";
+	const output = await typecheck(`import { readFile } from "virtual:fs";
 
 export const count: Promise<number> = readFile({ path: "/x" });
 `);
@@ -98,7 +99,7 @@ export const count: Promise<number> = readFile({ path: "/x" });
 /* The namespace import the bootstrap shows off still reads as the whole module. */
 test("a namespace import sees every method", async () => {
 	assert.equal(
-		await typecheck(`import * as state from "virtual:state";
+		await typecheck(`import * as state from "virtual:fs";
 
 export const text: Promise<string> = state.readFile({ path: "/x" });
 `),
@@ -123,7 +124,6 @@ test("declares the module itself, not a namespace shaped like one", () => {
 		declarations({
 			name: "virtual:probe",
 			namespace: "probe",
-			description: "a module to look at",
 			types,
 			methods: ["readFile"],
 		}),

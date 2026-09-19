@@ -1,4 +1,10 @@
-export const description = `Run JavaScript in a sandboxed V8 isolate and return its value.
+interface Paths {
+	scratch: string;
+	declarations: string;
+}
+
+export function describe(paths: Paths): string {
+	return `Run JavaScript in a sandboxed V8 isolate and return its value.
 
 The code is an ES module and answers with what it exports, so destructure straight into
 them, renaming as you go: export const { stdout: tests } = await sh(...). A default
@@ -7,16 +13,10 @@ export instead is called with no arguments and returns the result. console.log c
 Await at the top level, including on the capabilities you import: such a module is
 rewritten so the work runs inside a handler, which is what workerd requires.
 
-The sandbox has no process of its own and reaches the host only through what it imports;
-fetch goes out through the runtime. Its own filesystem is in memory, never written to the
-host disk, and kept between calls:
-
-    /node_modules   one directory per importable module, with its declarations
-    /workspace      yours; keep intermediate results here rather than in the answer
-
-Every importable module is named "virtual:...", a call's arguments among them. Read
-/node_modules first: it is how you find what you can import and what each takes. The
-sandbox filesystem is "virtual:sandbox", and a few of its exports get you started:
+The isolate has no process and no filesystem of its own, and reaches the host only through
+what it imports; fetch goes out through the runtime. What it reaches is the real machine:
+"virtual:fs" is the filesystem a shell sees, at the same paths, and "virtual:codemode" runs
+a command on it, so a path means one thing to both.
 
     readFile(args: { path: string }): Promise<string>;
     writeFile(args: { path: string; content: string }): Promise<void>;
@@ -24,9 +24,15 @@ sandbox filesystem is "virtual:sandbox", and a few of its exports get you starte
     glob(args: { pattern: string }): Promise<string[]>;
     searchFiles(args: { pattern: string; query: string; options?: StateSearchOptions }): Promise<StateFileSearchResult[]>;
 
-    import { readdir } from "virtual:sandbox";
+    import { readFile } from "virtual:fs";
 
-    export const modules = await readdir({ path: "/node_modules" });
+Every importable module is named "virtual:...". Each has a declaration file here, and
+reading one is reading the module:
+
+    ${paths.declarations}
+
+"virtual:arguments" carries this call's arguments, cwd, home, platform, and scratch — a
+directory of your own. Keep intermediate results there rather than in the answer.
 
 Tag a value and it draws as that: code, diff, markdown and image, from "virtual:content".
 Export a Response and it tags itself from the content type it was served with.
@@ -41,3 +47,4 @@ made the call — so catch what you can carry on without.
 Do the whole job in one execution. Loop, filter, join and aggregate here, then return
 only the answer — that holds for declaration files as much as for data.
 `;
+}
