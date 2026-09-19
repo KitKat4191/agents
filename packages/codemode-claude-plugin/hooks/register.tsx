@@ -149,11 +149,11 @@ function Body({ Code, Image, Markdown, Text, part }: Table & { part: Part }) {
 	}
 
 	if (part.encoding === "diff") {
-		return <Code source={text} format="diff" wrap="truncate-end" />;
+		return <Code source={text} format="diff" />;
 	}
 
 	return language ? (
-		<Code source={text} language={language} wrap="truncate-end" />
+		<Code source={text} language={language} />
 	) : (
 		<Markdown text={text} />
 	);
@@ -181,7 +181,6 @@ function Drawn({
 				source={source.slice(0, sourceLimit)}
 				language="typescript"
 				startLine={1}
-				wrap="truncate-end"
 			/>
 			{results.map((part) => (
 				<Box flexDirection="row">

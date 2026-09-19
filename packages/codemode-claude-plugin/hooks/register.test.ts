@@ -83,8 +83,8 @@ describe("register", () => {
 
 		expect(lines(drawn)).toEqual(['{"lines":5}', "  ⎿  "]);
 		expect(blocks(drawn)).toEqual([
-			{ source: module, language: "typescript", startLine: 1, wrap: "truncate-end" },
-			{ source: result, language: "yaml", wrap: "truncate-end" },
+			{ source: module, language: "typescript", startLine: 1 },
+			{ source: result, language: "yaml" },
 		]);
 	});
 
@@ -146,7 +146,7 @@ describe("register", () => {
 
 		const drawn = await $.ui.render(row({ isRunning: true, output: undefined }));
 
-		expect(blocks(drawn)).toEqual([{ source: module, language: "typescript", startLine: 1, wrap: "truncate-end" }]);
+		expect(blocks(drawn)).toEqual([{ source: module, language: "typescript", startLine: 1 }]);
 		expect(lines(drawn)).toEqual(['{"lines":5}']);
 	});
 
@@ -160,7 +160,7 @@ describe("register", () => {
 		const tree = await $.ui.render(row({ isErrored: true, output: undefined }));
 
 		expect(blocks(tree)).toEqual([
-			{ source: module, language: "typescript", startLine: 1, wrap: "truncate-end" },
+			{ source: module, language: "typescript", startLine: 1 },
 		]);
 		expect(prose(tree)).toEqual([]);
 	});
@@ -201,7 +201,6 @@ describe("a tagged result", () => {
 		expect(blocks(tree)[1]).toEqual({
 			source: "const a = 1;",
 			language: "python",
-			wrap: "truncate-end",
 		});
 		expect(lines(tree)).toEqual(['{"lines":5}', "  ⎿  ", "before"]);
 	});
@@ -212,7 +211,7 @@ describe("a tagged result", () => {
 		const patch = "@@ -1 +1 @@\n-const a = 1;\n+const a = 2;";
 		const tree = await $.ui.render(row({ output: [contentPart(patch, { "codemode/encoding": "diff" })] }));
 
-		expect(blocks(tree)[1]).toEqual({ source: patch, format: "diff", wrap: "truncate-end" });
+		expect(blocks(tree)[1]).toEqual({ source: patch, format: "diff" });
 	});
 
 	test("every part is drawn, in the order the module exported them", async ($, on) => {
@@ -241,7 +240,7 @@ describe("the result block", () => {
 		const tree = await $.ui.render(row({ output: [part] }));
 
 		expect(prose(tree)).toEqual([{ text }]);
-		expect(blocks(tree)).toEqual([{ source: module, language: "typescript", startLine: 1, wrap: "truncate-end" }]);
+		expect(blocks(tree)).toEqual([{ source: module, language: "typescript", startLine: 1 }]);
 	});
 
 	test("a structured return arrives as yaml, so it draws as a code block", async ($, on) => {
@@ -250,7 +249,7 @@ describe("the result block", () => {
 		const tree = await $.ui.render(row({}));
 
 		expect(prose(tree)).toEqual([]);
-		expect(blocks(tree)[1]).toEqual({ source: result, language: "yaml", wrap: "truncate-end" });
+		expect(blocks(tree)[1]).toEqual({ source: result, language: "yaml" });
 	});
 
 	test("a json result draws as a code block too", async ($, on) => {
@@ -261,6 +260,6 @@ describe("the result block", () => {
 		const tree = await $.ui.render(row({ output: [part] }));
 
 		expect(prose(tree)).toEqual([]);
-		expect(blocks(tree)[1]).toEqual({ source: text, language: "json", wrap: "truncate-end" });
+		expect(blocks(tree)[1]).toEqual({ source: text, language: "json" });
 	});
 });
