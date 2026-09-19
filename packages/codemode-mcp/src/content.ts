@@ -1,4 +1,5 @@
 import { truncateResponse, truncateResult } from "codemode-sandbox";
+import { Buffer } from "node:buffer";
 import YAML from "yaml";
 
 interface TextPart {
@@ -130,28 +131,73 @@ export function textPart(value: unknown): TextPart {
 	return { type: "text", text: YAML.stringify(shrunk), _meta: { "codemode/encoding": "yaml" } };
 }
 
+/* PNG, JPEG and GIF, known by the bytes they open with rather than by any name given them. */
+const signatures = [
+	{ mimeType: "image/png", magic: "89504e470d0a1a0a" },
+	{ mimeType: "image/jpeg", magic: "ffd8ff" },
+	{ mimeType: "image/gif", magic: "47494638" },
+];
+
+/* Enough of the head to hold the longest signature above. */
+const signatureBytes = 8;
+
+/* A unified diff's hunk header, which is the one line no other format writes. */
+const hunk = /^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/mu;
+
+/*
+ * What a value says about itself in its own bytes. A fetched document is tagged in the sandbox
+ * from the content type it was served with; these two never had one — a file read off disk is
+ * bytes, and a diff is built here — so they are known structurally or not at all. Nothing reads
+ * prose and decides what it resembles, which is the guess that recoloured a page's heading once.
+ */
+function recognised(value: unknown): Envelope | undefined {
+	if (value instanceof Uint8Array) {
+		const head = Buffer.from(value.subarray(0, signatureBytes)).toString("hex");
+		const signature = signatures.find((entry) => head.startsWith(entry.magic));
+
+		if (signature === undefined) return undefined;
+
+		return {
+			"codemode/content": "image",
+			value: Buffer.from(value).toString("base64"),
+			mimeType: signature.mimeType,
+		};
+	}
+
+	if (typeof value === "string" && hunk.test(value)) return { "codemode/content": "diff", value };
+
+	return undefined;
+}
+
+/* A module's own tag beats what the value would otherwise be taken for. */
+function envelopeOf(value: unknown): Envelope | undefined {
+	return isEnvelope(value) ? value : recognised(value);
+}
+
 /*
  * A module says what it is returning by wrapping it (`virtual:content`), and each wrapped export
  * leaves as its own content part: an image as an image, the rest as text naming its kind. What it
  * did not wrap stays one part, as every result was before tagging existed.
  */
 function answered(value: unknown): Part[] {
-	if (isEnvelope(value)) return tagging(undefined, value);
+	const only = envelopeOf(value);
+
+	if (only !== undefined) return tagging(undefined, only);
 	if (typeof value !== "object" || value === null || Array.isArray(value)) return [textPart(value)];
 
-	const entries = Object.entries(value);
-	const tagged = entries.filter(([, entry]) => isEnvelope(entry));
+	const entries = Object.entries(value).map(([name, entry]) => [name, entry, envelopeOf(entry)] as const);
+	const tagged = entries.filter((entry) => entry[2] !== undefined);
 
 	if (tagged.length === 0) return [textPart(value)];
 
-	const rest = Object.fromEntries(entries.filter(([, entry]) => !isEnvelope(entry)));
+	const rest = Object.fromEntries(entries.filter((entry) => entry[2] === undefined).map(([name, entry]) => [name, entry]));
 	const plain = Object.keys(rest).length > 0 ? textPart(rest) : undefined;
 	/* Beside tagged parts the untagged one is the only unannounced block, which reads as a gap. */
 	const remainder = plain
 		? [announce(`exports — ${plain._meta?.["codemode/encoding"]}${extent(plain.text ?? "")}`), plain]
 		: [];
 
-	return [...remainder, ...tagged.flatMap(([name, entry]) => tagging(name, entry as Envelope))];
+	return [...remainder, ...tagged.flatMap(([name, , envelope]) => tagging(name, envelope as Envelope))];
 }
 
 /* What a call answered with, and after it whatever the module printed on the way. */

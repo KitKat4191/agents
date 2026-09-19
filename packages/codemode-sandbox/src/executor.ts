@@ -107,7 +107,7 @@ export class Sandbox {
 
 		const body = await response.text();
 		try {
-			return JSON.parse(body) as ExecuteResult;
+			return unpack(JSON.parse(body)) as ExecuteResult;
 		} catch {
 			return { result: undefined, error: body.trim() };
 		}

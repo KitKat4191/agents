@@ -29,6 +29,7 @@ sandbox filesystem is "virtual:sandbox", and a few of its exports get you starte
     export const modules = await readdir({ path: "/node_modules" });
 
 Tag a value and it draws as that: code, diff, markdown and image, from "virtual:content".
+Export a Response and it tags itself from the content type it was served with.
 
 Read what a call answers: replaceInFile says how many it replaced, and replaceInFiles is
 transactional with a dryRun that returns the diff. Reach for those before writing your own

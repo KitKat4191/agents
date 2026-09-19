@@ -57,6 +57,7 @@ Every module is named `virtual:*`, and the name says these are host bindings rat
 | `virtual:codemode` | `sh` on the host, for what the filesystems cannot do |
 | `virtual:arguments` | what the call passed, over `cwd`, `home` and `platform` given to every call |
 | `virtual:content` | `code`, `diff`, `markdown`, `text`, `image` — tags, not calls |
+| `responses.js` | not imported by a module: what turns an exported `Response` into its tag |
 
 The last two are written out as plain modules: arguments as constants, tags as pure functions that
 wrap a value in `{ "codemode/content": kind, value }`. Nothing crosses to the host for either.
@@ -72,6 +73,14 @@ A module answers with what it exports, or with what its default export returns. 
 that value: each tagged export leaves as its own part — an image as a real MCP image part, anything
 else as text whose `_meta` names the kind, the export it came from, and its language or alt text.
 Untagged exports stay one YAML part, as every result was before tagging existed.
+
+An export can carry its own kind without the module saying so, but only where that is a fact rather
+than a resemblance. A `Response` is tagged in the sandbox from the `content-type` it was served
+with — the last place that header still exists, since past there a body is a string like any other.
+Bytes and a unified diff are recognised on the host, by an image signature and by hunk headers,
+because neither ever had a content type to carry. Nothing reads prose and decides what it looks
+like: that guess is what once recoloured a fetched page's `# heading` as a comment. A module's own
+tag is final, and a `Response` inside one fills it in rather than replacing it.
 
 Each tagged part is preceded by a label part — `[patch — diff, 3 lines]` — because parts are drawn
 apart but **read together**: a model sees one part's text run into the next, and `_meta` is
@@ -165,7 +174,7 @@ trusting either row.
 | `codemode-sandbox/src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
 | `codemode-mcp/src/content.ts` | 168 | A result's exports and logs, as content parts |
 | `codemode-mcp/src/server.ts` | 66 | The `code` tool: description, schema, handler |
-| `codemode-sandbox/src/gateway.js` | 191 | The sandbox module set, and the Worker Loader call |
+| `codemode-sandbox/src/gateway.js` | 270 | The sandbox module set, and the Worker Loader call |
 | `codemode-sandbox/src/module.ts` | 247 | Parses the agent's module, and names every fault |
 | `codemode-sandbox/src/executor.ts` | 146 | Miniflare lifecycle, capability bridge, timeout |
 | `codemode-sandbox/src/filesystems.ts` | 86 | `state` on the host disk, `sandbox` in memory, `/node_modules` |

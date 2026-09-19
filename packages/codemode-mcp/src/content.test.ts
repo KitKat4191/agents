@@ -8,7 +8,7 @@ import { codeServer } from "./server.ts";
 
 const sandbox = new Sandbox({ providers: [stateProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
-const wrapped = await codeServer(sandbox);
+const wrapped = codeServer(sandbox);
 const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 
 await wrapped.connect(serverTransport);
@@ -18,10 +18,6 @@ after(async () => {
 	await sandbox.dispose();
 });
 
-/*
- * A module says what it is returning rather than leaving a renderer to sniff it: each tagged
- * export leaves as its own content part, naming its kind and the export it came from.
- */
 test("gives each tagged export its own part, naming the kind", async () => {
 	const result = await client.callTool({
 		name: "code",
