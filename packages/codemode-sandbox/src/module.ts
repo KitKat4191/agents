@@ -15,6 +15,9 @@ const notFound = -1;
 /* Capability modules are served by the host, not read off a disk, and say so in their name. */
 const prefix = "virtual:";
 
+/* The contract the isolate's entrypoint states for an untouched module, stated here too. */
+const defaultFault = "the default export must be a function";
+
 const functions = new Set(["ArrowFunctionExpression", "FunctionDeclaration", "FunctionExpression"]);
 
 function awaits(node: unknown): boolean {
@@ -63,12 +66,10 @@ interface Moved {
 function assignment(source: string, node: VariableDeclaration, moved: Moved): string {
 	return node.declarations
 		.map((entry) => {
-			const bound = names(entry.id);
 			const pattern = source.slice(entry.id.start, entry.id.end);
 			const init = entry.init ? source.slice(entry.init.start, entry.init.end) : "undefined";
 
-			moved.exports.push(...bound);
-			moved.bindings.push(...bound.map((name) => `export let ${name};`));
+			moved.bindings.push(...names(entry.id).map((name) => `export let ${name};`));
 
 			return `(${pattern} = ${init})`;
 		})
@@ -76,14 +77,38 @@ function assignment(source: string, node: VariableDeclaration, moved: Moved): st
 }
 
 /*
+ * Every local name a named export declares, whatever shape it takes. A re-export declares none:
+ * the name it exports is bound in the module it came from, not in this one.
+ */
+function declaredNames(node: ExportNamedDeclaration): string[] {
+	if (node.source) return [];
+
+	if (node.declaration?.type === "VariableDeclaration") {
+		return node.declaration.declarations.flatMap((entry) => names(entry.id));
+	}
+
+	if (node.declaration) return [node.declaration.id?.name ?? ""];
+
+	return node.specifiers.map((entry) =>
+		entry.exported.type === "Identifier" ? entry.exported.name : "",
+	);
+}
+
+/*
  * How one moved statement is rewritten in place. Every edit spans the text it replaces, and the
  * text it replaces it with holds the same newlines, so no line moves.
  */
-function edit(source: string, node: Program["body"][number], moved: Moved): void {
+interface Placed {
+	node: Program["body"][number];
+	/* Whether the statement moved into the handler, which is what decides if its export is rewritten. */
+	hoisted: boolean;
+}
+
+function edit(source: string, { node, hoisted }: Placed, moved: Moved): void {
 	if (node.type === "ExportDefaultDeclaration") {
 		moved.edits.push(
 			{ start: node.start, end: node.declaration.start, text: "const __agent = " },
-			{ start: node.end, end: node.end, text: ";" },
+			{ start: node.end, end: node.end, text: source[node.end - 1] === ";" ? "" : ";" },
 		);
 		moved.answer = "__agent()";
 
@@ -92,7 +117,10 @@ function edit(source: string, node: Program["body"][number], moved: Moved): void
 
 	if (node.type !== "ExportNamedDeclaration") return;
 
-	namedExport(source, node, moved);
+	/* Named whether it moved or not: a statement left above the split still exports its value. */
+	moved.exports.push(...declaredNames(node));
+
+	if (hoisted) namedExport(source, node, moved);
 }
 
 /* The three shapes a named export takes, each rewritten within the text it already occupies. */
@@ -105,14 +133,8 @@ function namedExport(source: string, node: ExportNamedDeclaration, moved: Moved)
 		});
 	} else if (node.declaration) {
 		/* A function or class declares no I/O; dropping `export ` leaves it where it was written. */
-		moved.exports.push(node.declaration.id?.name ?? "");
 		moved.edits.push({ start: node.start, end: node.declaration.start, text: "" });
 	} else {
-		moved.exports.push(
-			...node.specifiers.map((entry) =>
-				entry.exported.type === "Identifier" ? entry.exported.name : "",
-			),
-		);
 		moved.edits.push({ start: node.start, end: node.end, text: ";" });
 	}
 }
@@ -139,6 +161,23 @@ function splitAt(program: Program): number {
 	return body.findIndex((node) => node.type !== "ImportDeclaration");
 }
 
+/*
+ * What the handler returns, and the check that the module's default really was callable —
+ * `__agent` is whatever the module made its default, which the isolate's own check cannot see.
+ */
+function answerOf(moved: Moved): { answer: string; guard: string } {
+	const named = moved.exports.filter(Boolean);
+
+	if (moved.answer === undefined) {
+		return { answer: named.length > 0 ? `{ ${named.join(", ")} }` : "undefined", guard: "" };
+	}
+
+	return {
+		answer: moved.answer,
+		guard: `\tif (typeof __agent !== "function") throw new Error(${quote(defaultFault)});\n`,
+	};
+}
+
 function hoist(source: string, program: Program): string {
 	const at = splitAt(program);
 
@@ -147,10 +186,9 @@ function hoist(source: string, program: Program): string {
 	const { body } = program;
 	const moved: Moved = { edits: [], bindings: [], exports: [] };
 
-	for (const node of body.slice(at)) edit(source, node, moved);
+	for (const [index, node] of body.entries()) edit(source, { node, hoisted: index >= at }, moved);
 
-	const named = moved.exports.filter(Boolean);
-	const answer = moved.answer ?? (named.length > 0 ? `{ ${named.join(", ")} }` : "undefined");
+	const { answer, guard } = answerOf(moved);
 
 	moved.edits.push({
 		start: body[at]!.start,
@@ -162,7 +200,7 @@ function hoist(source: string, program: Program): string {
 		.toSorted((first, second) => second.start - first.start || second.end - first.end)
 		.reduce((text, change) => text.slice(0, change.start) + change.text + text.slice(change.end), source);
 
-	return `${applied}\n\treturn ${answer};\n}`;
+	return `${applied}\n${guard}\treturn ${answer};\n}`;
 }
 
 function quote(value: string): string {

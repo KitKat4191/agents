@@ -120,6 +120,39 @@ test("leaves await inside a nested function alone", () => {
 	assert.equal(source(code), code);
 });
 
+test("names an export declared above the first await in the answer", () => {
+	const code = ["export function early() {", "\treturn 1;", "}", "", "await Promise.resolve(1);"].join("\n");
+
+	assert.equal(
+		rewritten(code),
+		[
+			"export function early() {",
+			"\treturn 1;",
+			"}",
+			"",
+			"export default async function () { await Promise.resolve(1);",
+			"\treturn { early };",
+			"}",
+		].join("\n"),
+	);
+});
+
+test("binds a default export the rewrite moves, without doubling its semicolon", () => {
+	const code = ["const value = [await Promise.resolve(1)];", "", "export default value;"].join("\n");
+
+	assert.equal(
+		rewritten(code),
+		[
+			"export default async function () { const value = [await Promise.resolve(1)];",
+			"",
+			"const __agent = value;",
+			'\tif (typeof __agent !== "function") throw new Error("the default export must be a function");',
+			"\treturn __agent();",
+			"}",
+		].join("\n"),
+	);
+});
+
 test("leaves a module without top-level await untouched", () => {
 	const code = ['import { readFile } from "virtual:state";', "", "export default async () => readFile;"].join(
 		"\n",
