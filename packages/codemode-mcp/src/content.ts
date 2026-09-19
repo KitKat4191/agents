@@ -1,42 +1,29 @@
+import { truncateResponse, truncateResult } from "codemode-sandbox";
 import YAML from "yaml";
 
-export interface Part {
-	type: string;
-	text?: string;
-	data?: string;
-	mimeType?: string;
+interface TextPart {
+	type: "text";
+	text: string;
 	_meta?: Record<string, unknown>;
 }
 
-/* Matches the budget codemode's own responseText() applies before this sees the text. */
-const maxResponseChars = 24_000;
-
-function parseJson(text: string): unknown {
-	try {
-		return JSON.parse(text);
-	} catch {
-		return undefined;
-	}
+interface ImagePart {
+	type: "image";
+	data: string;
+	mimeType: string;
+	_meta?: Record<string, unknown>;
 }
 
-/*
- * A structured result arrives as pretty JSON while a string arrives bare, so the only way to
- * tell them apart afterwards is whether the text is exactly what JSON.stringify would produce.
- * A .json file read through readFile is a string and must survive untouched; its trailing
- * newline is what keeps it from matching.
- */
-function asYaml(text: string): { text: string; encoding: "yaml" | "text" } {
-	const value = parseJson(text);
+export type Part = TextPart | ImagePart;
 
-	if (typeof value !== "object" || !value) return { text, encoding: "text" };
-	if (JSON.stringify(value, undefined, 2) !== text) return { text, encoding: "text" };
+/* What a result may spend of the conversation it lands in. */
+const budget = { maxChars: 24_000 };
 
-	const encoded = YAML.stringify(value);
+/* Base64 spends four characters on every three bytes, so an intact payload is a multiple of four. */
+const base64Quantum = 4;
 
-	return encoded.length <= maxResponseChars
-		? { text: encoded, encoding: "yaml" }
-		: { text, encoding: "text" };
-}
+/* How much of the data a refusal quotes back, which is enough to recognise what was passed. */
+const refusalPreview = 80;
 
 interface Envelope {
 	"codemode/content": string;
@@ -48,6 +35,30 @@ interface Envelope {
 
 function isEnvelope(value: unknown): value is Envelope {
 	return typeof value === "object" && value !== null && "codemode/content" in value;
+}
+
+/* How long a part is, when saying so tells a reader something one line does not. */
+function extent(text: string): string {
+	const lines = text.split("\n").length;
+
+	return lines > 1 ? `, ${lines} lines` : "";
+}
+
+/*
+ * Parts are drawn apart but read together: one part's text runs into the next, and `_meta` is
+ * invisible to whoever reads them. So each part beyond the answer is announced by one the row skips.
+ */
+function announce(text: string): TextPart {
+	return { type: "text", text: `[${text}]\n`, _meta: { "codemode/encoding": "label" } };
+}
+
+function label(name: string | undefined, envelope: Envelope): TextPart {
+	const kind = envelope["codemode/content"];
+	const language = envelope.language === undefined ? "" : `, ${envelope.language}`;
+	const size = kind === "image" ? "" : extent(String(envelope.value));
+	const called = name === undefined ? kind : `${name} — ${kind}`;
+
+	return announce(`${called}${language}${size}`);
 }
 
 /* One tagged export, as the content part a front end can draw without guessing. */
@@ -73,63 +84,77 @@ function part(name: string | undefined, envelope: Envelope): Part {
 }
 
 /*
+ * An image part whose data is not base64 is refused by the protocol, and the refusal takes the
+ * whole result with it, every other export included. So data that was never base64 leaves as the
+ * text saying so. Nothing clips an image on the way here: the budget is for what the model reads.
+ */
+function whole(envelope: Envelope): Envelope {
+	if (envelope["codemode/content"] !== "image") return envelope;
+
+	const data = String(envelope.value);
+
+	if (data.length % base64Quantum === 0 && /^[A-Za-z0-9+/]*={0,2}$/u.test(data)) return envelope;
+
+	const shown = data.length > refusalPreview ? `${data.slice(0, refusalPreview)}…` : data;
+
+	return {
+		"codemode/content": "text",
+		value: `the image data is not base64, which the protocol refuses: ${JSON.stringify(shown)}`,
+	};
+}
+
+/* A tagged export leaves as two parts: the label the row skips, and then the part itself. */
+function tagging(name: string | undefined, tagged: Envelope): Part[] {
+	const envelope = whole(tagged);
+
+	return [label(name, envelope), part(name, envelope)];
+}
+
+/*
+ * The budget holds for every value the model reads: a string is clipped where it stands, and
+ * anything else is shrunk structurally so what is left is still the shape it was. A scalar reads
+ * as itself, a structure as YAML, and a string as the string — which is what keeps a .json file
+ * read off disk exactly as it was written.
+ */
+export function textPart(value: unknown): TextPart {
+	if (typeof value === "string") {
+		return { type: "text", text: truncateResponse(value, budget), _meta: { "codemode/encoding": "text" } };
+	}
+
+	if (typeof value !== "object" || value === null) {
+		return { type: "text", text: String(value), _meta: { "codemode/encoding": "text" } };
+	}
+
+	const shrunk = truncateResult(value, budget);
+
+	return { type: "text", text: YAML.stringify(shrunk), _meta: { "codemode/encoding": "yaml" } };
+}
+
+/*
  * A module says what it is returning by wrapping it (`virtual:content`), and each wrapped export
  * leaves as its own content part: an image as an image, the rest as text naming its kind. What it
- * did not wrap stays one YAML part, as every result was before tagging existed.
+ * did not wrap stays one part, as every result was before tagging existed.
  */
-export function split(text: string): Part[] | undefined {
-	const value = parseJson(text);
-
-	if (isEnvelope(value)) return [label(undefined, value), part(undefined, value)];
-	if (typeof value !== "object" || value === null || Array.isArray(value)) return undefined;
+function answered(value: unknown): Part[] {
+	if (isEnvelope(value)) return tagging(undefined, value);
+	if (typeof value !== "object" || value === null || Array.isArray(value)) return [textPart(value)];
 
 	const entries = Object.entries(value);
 	const tagged = entries.filter(([, entry]) => isEnvelope(entry));
 
-	if (tagged.length === 0) return undefined;
+	if (tagged.length === 0) return [textPart(value)];
 
 	const rest = Object.fromEntries(entries.filter(([, entry]) => !isEnvelope(entry)));
-	const plain = Object.keys(rest).length > 0 ? textPart(JSON.stringify(rest, undefined, 2)) : undefined;
+	const plain = Object.keys(rest).length > 0 ? textPart(rest) : undefined;
 	/* Beside tagged parts the untagged one is the only unannounced block, which reads as a gap. */
 	const remainder = plain
 		? [announce(`exports — ${plain._meta?.["codemode/encoding"]}${extent(plain.text ?? "")}`), plain]
 		: [];
 
-	return [
-		...remainder,
-		...tagged.flatMap(([name, entry]) => [
-			label(name, entry as Envelope),
-			part(name, entry as Envelope),
-		]),
-	];
+	return [...remainder, ...tagged.flatMap(([name, entry]) => tagging(name, entry as Envelope))];
 }
 
-/*
- * Parts are drawn apart but read together: one part's text runs into the next, and `_meta` is
- * invisible to whoever reads them. So each tagged part is announced by one the row skips.
- */
-/* How long a part is, when saying so tells a reader something one line does not. */
-function extent(text: string): string {
-	const lines = text.split("\n").length;
-
-	return lines > 1 ? `, ${lines} lines` : "";
-}
-
-function announce(text: string): Part {
-	return { type: "text", text: `[${text}]\n`, _meta: { "codemode/encoding": "label" } };
-}
-
-function label(name: string | undefined, envelope: Envelope): Part {
-	const kind = envelope["codemode/content"];
-	const language = envelope.language === undefined ? "" : `, ${envelope.language}`;
-	const size = kind === "image" ? "" : extent(String(envelope.value));
-	const called = name === undefined ? kind : `${name} — ${kind}`;
-
-	return announce(`${called}${language}${size}`);
-}
-
-export function textPart(source: string): Part {
-	const { text, encoding } = asYaml(source);
-
-	return { type: "text", text, _meta: { "codemode/encoding": encoding } };
+/* What a call answered with, as the content parts a front end can draw. */
+export function parts(value: unknown): Part[] {
+	return answered(value);
 }

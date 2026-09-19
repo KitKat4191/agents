@@ -21,13 +21,13 @@ Three packages, each with one job:
 3. **The mod draws the row.** A `ui.render` hook on `ToolUse` puts the module in the transcript in
    place of one escaped line. It sees the call; it does not serve it.
 4. **Over stdio** to the server process (`codemode-mcp/src/main.ts`, Node).
-5. **`codeMcpServer`** (Cloudflare's) owns the `code` tool. It discovered `sh`
-   from an inner MCP server and generated a TypeScript declaration from its JSON
-   schema; that text was filed on the sandbox filesystem rather than left in the
-   description, which is 1.7 KB of bootstrap and no declarations at all. It calls
-   `executor.execute(code, providers)`.
-6. **`Sandbox`** (`codemode-sandbox/src/executor.ts`, ours) prepends the providers it was
-   configured with — `state`, which `codeMcpServer` knows nothing about — parses
+5. **`codeServer`** (`codemode-mcp/src/server.ts`, ours) owns the `code` tool: the
+   description, the schema, the always-load flag, and the handler. Every capability's
+   declarations are filed on the sandbox filesystem rather than left in the description,
+   which is 1.7 KB of bootstrap and no declarations at all. It calls
+   `executor.execute(code, [shell], args)` and turns what comes back into content parts.
+6. **`Sandbox`** (`codemode-sandbox/src/executor.ts`, ours) takes each call in turn,
+   prepends the providers it was configured with — `state` and `sandbox` — parses
    the module with acorn (`codemode-sandbox/src/module.ts`) and refuses anything workerd would
    report only as `Failed to start Worker:`. It POSTs the module to a long-lived
    Miniflare instance, which runs the `workerd` binary as a child process.
@@ -163,20 +163,22 @@ trusting either row.
 | File | Lines | Role |
 | --- | --- | --- |
 | `codemode-sandbox/src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
-| `codemode-mcp/src/content.ts` | 119 | A result's tagged exports, as content parts |
-| `codemode-mcp/src/server.ts` | 187 | YAML rendering, the always-load flag, publishing `codemode` |
-| `codemode-sandbox/src/gateway.js` | 151 | The sandbox module set, and the Worker Loader call |
+| `codemode-mcp/src/content.ts` | 168 | A result's exports and logs, as content parts |
+| `codemode-mcp/src/server.ts` | 66 | The `code` tool: description, schema, handler |
+| `codemode-sandbox/src/gateway.js` | 191 | The sandbox module set, and the Worker Loader call |
 | `codemode-sandbox/src/module.ts` | 247 | Parses the agent's module, and names every fault |
-| `codemode-sandbox/src/executor.ts` | 122 | Miniflare lifecycle, capability bridge, timeout |
-| `codemode-sandbox/src/filesystems.ts` | 108 | `state` on the host disk, `sandbox` in memory, `/node_modules` |
+| `codemode-sandbox/src/executor.ts` | 146 | Miniflare lifecycle, capability bridge, timeout |
+| `codemode-sandbox/src/filesystems.ts` | 86 | `state` on the host disk, `sandbox` in memory, `/node_modules` |
 | `codemode-claude-plugin/hooks/register.tsx` | 297 | The mod: the tool's row, drawn |
-| `codemode-mcp/src/capabilities.ts` | 41 | `sh` as an MCP tool |
+| `codemode-sandbox/src/shell.ts` | 64 | `sh` as a provider, and the declarations for it |
+| `codemode-sandbox/src/bytes.ts` | 37 | Bytes across the host bridge, which JSON alone loses |
 | `codemode-mcp/src/describe.ts` | 42 | The bootstrap the description carries |
-| `codemode-sandbox/src/index.ts` | 10 | What a front end may import |
+| `codemode-sandbox/src/codemode.ts` | 24 | The one import of Cloudflare's packages, past the shim |
+| `codemode-sandbox/src/index.ts` | 12 | What a front end may import |
 | `codemode-mcp/src/main.ts` | 9 | MCP entry point |
 
-Everything else — the `code` tool and the types spliced into its description, and
-the ~45 `state.*` operations — is Cloudflare's. The isolate itself is no longer:
+What is left of Cloudflare's is the ~45 `state.*` operations, `resolveProvider`, and the
+truncation the budget is made of. The isolate itself is not:
 `DynamicWorkerExecutor` inlines the agent's code into a method body, which a module
 cannot survive, so the gateway drives the Worker Loader directly and carries the
 console capture and the timeout that came with it.

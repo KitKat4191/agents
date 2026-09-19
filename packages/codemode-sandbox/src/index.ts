@@ -4,7 +4,9 @@
  * needs is here — the runtime, the providers it runs over, and the module parser that names
  * a fault before workerd swallows it.
  */
+export { truncateResponse, truncateResult } from "./codemode.ts";
 export { Sandbox, type ExecuteResult, type ResolvedProvider } from "./executor.ts";
 export { publish, sandboxProvider, stateProvider } from "./filesystems.ts";
 export { prepare, type Prepared } from "./module.ts";
 export { NodeFileSystem } from "./node-fs.ts";
+export { shellProvider } from "./shell.ts";

@@ -38,17 +38,37 @@ export class Sandbox {
 	readonly #configured: ResolvedProvider[];
 	#runtime: Miniflare | undefined;
 	#providers: ResolvedProvider[] = [];
+	#queue: Promise<unknown> = Promise.resolve();
 
 	constructor(options: { timeoutMs?: number; providers?: ResolvedProvider[] } = {}) {
 		this.#timeoutMs = options.timeoutMs ?? defaultTimeoutMs;
 		this.#configured = options.providers ?? [];
 	}
 
-	execute = async (
+	/*
+	 * One isolate with one set of providers standing on it, so calls take their turn rather than
+	 * overwrite each other's. Nothing else serialises them now that the tool is registered here.
+	 */
+	execute = (
 		code: string,
 		providers: ResolvedProvider[],
 		args?: Record<string, unknown>,
 	): Promise<ExecuteResult> => {
+		const answer = this.#queue.then(() => this.#run(code, providers, args));
+
+		this.#queue = answer.then(
+			() => {},
+			() => {},
+		);
+
+		return answer;
+	};
+
+	async #run(
+		code: string,
+		providers: ResolvedProvider[],
+		args?: Record<string, unknown>,
+	): Promise<ExecuteResult> {
 		this.#providers = [...this.#configured, ...providers];
 
 		const names = {
@@ -67,7 +87,7 @@ export class Sandbox {
 			await this.dispose();
 			return { result: undefined, error: errorText(error) };
 		}
-	};
+	}
 
 	async dispose(): Promise<void> {
 		await this.#runtime?.dispose();

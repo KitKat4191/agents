@@ -74,21 +74,13 @@ is loaded with no `nodejs_compat` at all, which closes it at every date — but 
 flag is one line away from being added back for something that looks harmless, so
 the isolation test exists to catch that.
 
-## `codeMcpServer` hands out its generated types only through the description
-
-It builds a TypeScript declaration from the inner MCP server's tools and returns it
-nowhere — the single exit is `description.replace("{{types}}", types)`. To file those
-declarations on the sandbox filesystem instead, pass `"{{types}}"` as the whole
-description, read the registered tool's `description` back, then `update()` it to the
-real one. Their generator, no reimplementation, one odd-looking argument.
-
 ## `@cloudflare/shell`'s ToolProvider entry is Worker-only too
 
 Same shape, one package over. `stateToolsFromBackend` lives in
 `@cloudflare/shell/workers`, which imports `@cloudflare/codemode`'s index for one
 base class, and that index imports `cloudflare:workers`. In Node: *"Only URLs with
 a scheme in: file, data, and node are supported by the default ESM loader. Received
-protocol 'cloudflare:'"*. `src/filesystems.ts` registers a `node:module` resolve hook
+protocol 'cloudflare:'"*. `src/codemode.ts` registers a `node:module` resolve hook
 pointing the specifier at a data-URL module.
 
 Two things that cost a run each. The stand-in must export `WorkerEntrypoint` as well
@@ -172,13 +164,6 @@ model receives as an error result.
 directory reads as a symlink, which is what it is wherever the distinction is load-bearing.
 `$.fs.stat` follows links, so `lstat` reads the entry's own kind from a listing of its
 parent instead.
-
-## The MCP path drops what the code logged
-
-The tool's description promises "Anything you console.log comes back alongside it", and
-`codeMcpServer` renders `responseText(result.result)` — the logs are never read. Verified by
-running it: code that logs a line and returns `{ ok: true }` answers `ok: true` and nothing
-else. The mod path renders its own answer (`src/render.ts`) and keeps them.
 
 ## workerd refuses a module path that climbs out of its own directory
 

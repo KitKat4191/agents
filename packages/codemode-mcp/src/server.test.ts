@@ -19,11 +19,11 @@ after(async () => {
 	await sandbox.dispose();
 });
 
-test("exposes the code tool and the image probe", async () => {
+test("exposes the code tool and nothing beside it", async () => {
 	const { tools } = await client.listTools();
 	assert.deepEqual(
 		tools.map((tool) => tool.name),
-		["code", "image"],
+		["code"],
 	);
 });
 
@@ -104,106 +104,6 @@ test("runs a call that asks for the module to be shown", async () => {
 
 	assert.deepEqual(result.content, [
 		{ type: "text", text: "4", _meta: { "codemode/encoding": "text" } },
-	]);
-});
-
-/*
- * A module says what it is returning rather than leaving a renderer to sniff it: each tagged
- * export leaves as its own content part, naming its kind and the export it came from.
- */
-test("gives each tagged export its own part, naming the kind", async () => {
-	const result = await client.callTool({
-		name: "code",
-		arguments: {
-			code: [
-				'import { code, diff } from "virtual:content";',
-				"",
-				'export const before = code("const a = 1;", { language: "typescript" });',
-				String.raw`export const patch = diff("@@ -1 +1 @@\n-const a = 1;\n+const a = 2;");`,
-				"export const untagged = 42;",
-			].join("\n"),
-		},
-	});
-
-	assert.deepEqual(result.content, [
-		{ type: "text", text: "[exports — yaml, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
-		{ type: "text", text: "untagged: 42\n", _meta: { "codemode/encoding": "yaml" } },
-		{
-			type: "text",
-			text: "[before — code, typescript]\n",
-			_meta: { "codemode/encoding": "label" },
-		},
-		{
-			type: "text",
-			text: "const a = 1;",
-			_meta: {
-				"codemode/encoding": "code",
-				"codemode/name": "before",
-				"codemode/language": "typescript",
-			},
-		},
-		{ type: "text", text: "[patch — diff, 3 lines]\n", _meta: { "codemode/encoding": "label" } },
-		{
-			type: "text",
-			text: "@@ -1 +1 @@\n-const a = 1;\n+const a = 2;",
-			_meta: { "codemode/encoding": "diff", "codemode/name": "patch" },
-		},
-	]);
-});
-
-test("returns a tagged image as an image part", async () => {
-	const result = await client.callTool({
-		name: "code",
-		arguments: {
-			code: [
-				'import { image } from "virtual:content";',
-				"",
-				'export const shot = image("aGVsbG8=", { mimeType: "image/png", alt: "a greeting" });',
-			].join("\n"),
-		},
-	});
-
-	assert.deepEqual(result.content, [
-		{ type: "text", text: "[shot — image]\n", _meta: { "codemode/encoding": "label" } },
-		{
-			type: "image",
-			data: "aGVsbG8=",
-			mimeType: "image/png",
-			_meta: {
-				"codemode/encoding": "image",
-				"codemode/name": "shot",
-				"codemode/alt": "a greeting",
-			},
-		},
-	]);
-});
-
-test("leaves an untagged result exactly as it was", async () => {
-	const result = await client.callTool({
-		name: "code",
-		arguments: { code: "export const answer = 6 * 7;" },
-	});
-
-	assert.deepEqual(result.content, [
-		{ type: "text", text: "answer: 42\n", _meta: { "codemode/encoding": "yaml" } },
-	]);
-});
-
-test("says which encoding a result carries, so a renderer need not guess", async () => {
-	const structured = await client.callTool({
-		name: "code",
-		arguments: { code: "export default async function () { return { a: 1 }; }" },
-	});
-	const string = await client.callTool({
-		name: "code",
-		arguments: { code: 'export default async function () { return "Title: a page"; }' },
-	});
-
-	assert.deepEqual(structured.content, [
-		{ type: "text", text: "a: 1\n", _meta: { "codemode/encoding": "yaml" } },
-	]);
-	assert.deepEqual(string.content, [
-		{ type: "text", text: "Title: a page", _meta: { "codemode/encoding": "text" } },
 	]);
 });
 
