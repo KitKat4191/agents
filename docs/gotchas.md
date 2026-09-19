@@ -165,6 +165,30 @@ directory reads as a symlink, which is what it is wherever the distinction is lo
 `$.fs.stat` follows links, so `lstat` reads the entry's own kind from a listing of its
 parent instead.
 
+## Miniflare's Images binding resizes and rotates, and ignores the rest in silence
+
+`env.IMAGES` exists locally and `imagesLocalFetcher` backs it with `sharp` — no account, no
+network — but `runTransform` applies exactly two fields:
+
+```js
+if (transform.rotate !== undefined) transformer.rotate(transform.rotate);
+if (transform.width !== undefined || transform.height !== undefined) {
+	transformer.resize(transform.width || null, transform.height || null, { fit: "contain" });
+}
+```
+
+`fit` is hardcoded to `"contain"`, so a `fit: "crop"` came back letterboxed rather than cropped.
+`gravity`, `blur`, `sharpen`, `brightness`, `contrast`, `gamma`, `saturation`, `background`,
+`border`, `flip` and `trim` are all parsed, validated, then dropped without a word. `info` is
+complete; `image/gif` output is refused outright. Built as a capability and dropped again: the
+declarations would have promised Cloudflare's whole vocabulary and delivered two fields of it,
+which is worse than not having it. `convert` over `sh` does the job and says so when it cannot.
+
+The binding also cannot be handed to the isolate — `LOADER.load({ env })` answers *"Could not
+serialize object of type \"ImagesBindingImpl\""* — so it can only be served from the host, through
+`getImagesBinding(name)`, which takes the binding's name and throws *"No Images binding named
+undefined"* without it.
+
 ## workerd refuses a module path that climbs out of its own directory
 
 Miniflare passes the script to workerd as a path relative to where it runs, and workerd rejects one
