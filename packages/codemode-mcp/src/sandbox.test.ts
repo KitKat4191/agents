@@ -7,7 +7,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
 
-import { STATE_TYPES as stateTypes } from "@cloudflare/shell";
 import YAML from "yaml";
 
 import { codeServer } from "./server.ts";
@@ -55,16 +54,31 @@ export default async function () {
 	});
 });
 
+/* The declarations are the module's own: every name it exports is declared, and nothing else. */
 test("declares every export of a module in its index.d.ts", async () => {
-	const { text } = await run(`import { readFile } from "virtual:sandbox";
+	const { text } = await run(`import * as state from "virtual:state";
+import { readFile } from "virtual:sandbox";
 
 export default async function () {
 	const declarations = await readFile({ path: "/node_modules/virtual:state/index.d.ts" });
-	return { length: declarations.length, tail: declarations.slice(-40) };
+	const exports = Object.keys(state);
+
+	return {
+		exports: exports.length,
+		declared: declarations.split("\\n").filter((line) => line.startsWith("\\texport const ")).length,
+		undeclared: exports.filter(
+			(name) => !declarations.includes(\`\\texport const \${name}: typeof state.\${name};\`),
+		),
+		readFile: exports.includes("readFile"),
+	};
 }`);
-	const parsed = YAML.parse(text) as { length: number; tail: string };
-	assert.equal(parsed.tail, stateTypes.slice(-40));
-	assert.equal(parsed.length > stateTypes.length, true);
+
+	assert.deepEqual(YAML.parse(text), {
+		exports: Object.keys(stateProvider().fns).length,
+		declared: Object.keys(stateProvider().fns).length,
+		undeclared: [],
+		readFile: true,
+	});
 });
 
 test("names the sandbox module in its own declarations", async () => {
@@ -83,28 +97,32 @@ const lines = async (query) => {
 export default async function () {
 	return {
 		banner: await lines("── sandbox object"),
-		example: await lines("e.g. sandbox.readFile"),
-		declaration: await lines("declare const"),
+		example: await lines("e.g. readFile"),
+		declaration: await lines("const sandbox: {"),
 		mentioningState: await lines("state"),
 	};
 }`);
 	assert.deepEqual(YAML.parse(text), {
-		banner: [`// ── sandbox object ${"─".repeat(56)}`],
-		example: ["// Every method takes a single object argument, e.g. sandbox.readFile({ path })."],
-		declaration: ["declare const sandbox: {"],
+		banner: [`\t// ── sandbox object ${"─".repeat(56)}`],
+		example: ["\t// Every method takes a single object argument, e.g. readFile({ path })."],
+		declaration: ["\tconst sandbox: {"],
 		mentioningState: [],
 	});
 });
 
-test("leaves the state module declaring state", async () => {
+test("declares the state module under the specifier it is imported by", async () => {
 	const { text } = await run(`import { searchFiles } from "virtual:sandbox";
 
 export default async function () {
-	const hits = await searchFiles({ pattern: "/node_modules/virtual:state/index.d.ts", query: "declare const" });
+	const hits = await searchFiles({
+		pattern: "/node_modules/virtual:state/index.d.ts",
+		query: "^(declare module|\\tconst) ",
+		options: { regex: true },
+	});
 
 	return hits.flatMap((hit) => hit.matches.map((match) => match.lineText));
 }`);
-	assert.deepEqual(YAML.parse(text), ["declare const state: {"]);
+	assert.deepEqual(YAML.parse(text), ['declare module "virtual:state" {', "\tconst state: {"]);
 });
 
 test("searches the declarations like any other files", async () => {
