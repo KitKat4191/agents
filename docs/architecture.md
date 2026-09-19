@@ -31,11 +31,12 @@ Three packages, each with one job:
    the module with acorn (`codemode-sandbox/src/module.ts`) and refuses anything workerd would
    report only as `Failed to start Worker:`. It POSTs the module to a long-lived
    Miniflare instance, which runs the `workerd` binary as a child process.
-7. **The gateway** (`codemode-sandbox/src/gateway.js`, bundled into `dist/`) runs inside workerd.
-   It writes one module per capability under `virtual:<name>`, adds `virtual:arguments` and
-   `virtual:content` as literal modules rather than dispatch proxies, puts the agent's module
-   beside them as `main.js`, and loads the set into a fresh isolate through the Worker Loader
-   binding.
+7. **The gateway** (`codemode-sandbox/src/gateway/`, bundled into `dist/`) runs inside workerd.
+   It assembles the isolate's module map: the modules under `src/gateway/isolate/`, inlined as
+   text at build time; one generated module per capability under `virtual:<name>`;
+   `virtual:arguments` and `virtual:content` as literal modules rather than dispatch proxies;
+   and the agent's module beside them as `main.js`. The set is loaded into a fresh isolate
+   through the Worker Loader binding.
 8. **The code runs.** The entry module imports `main.js` and calls its default
    export. A capability call crosses out of the isolate, out of workerd, and
    lands in `Sandbox#serve`, which runs the real Node function and returns JSON.
@@ -119,9 +120,9 @@ Only an untagged text part is still guessed at, and only for JSON — an untagge
 language, because its values carry arbitrary text and highlighting it as YAML once recoloured a
 fetched page's `# heading` as a comment.
 
-The drawing is per call and opt-in: the tool's `showCode` argument asks for it, `summary` names it
-in the header, and a call that omits both keeps the engine's one-line row. So the model spends the
-transcript's room on the calls worth reading rather than on every one.
+The drawing is per call and on by default: `summary` names the call in the header, and
+`showCode: false` hands the row back to the engine's one line. The module is what the call is, so
+the transcript reads as the code that ran rather than as one escaped line of it.
 
 `claude plugin validate` prints the whole of what the plugin may do, which is the point of keeping
 it this small:
@@ -171,20 +172,27 @@ trusting either row.
 
 | File | Lines | Role |
 | --- | --- | --- |
-| `codemode-sandbox/src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
-| `codemode-mcp/src/content.ts` | 168 | A result's exports and logs, as content parts |
-| `codemode-mcp/src/server.ts` | 66 | The `code` tool: description, schema, handler |
-| `codemode-sandbox/src/gateway.js` | 270 | The sandbox module set, and the Worker Loader call |
-| `codemode-sandbox/src/module.ts` | 247 | Parses the agent's module, and names every fault |
+| `codemode-claude-plugin/hooks/register.tsx` | 296 | The mod: the tool's row, drawn |
+| `codemode-sandbox/src/module.ts` | 285 | Parses the agent's module, rewrites it, and names every fault |
+| `codemode-mcp/src/content.ts` | 214 | A result's exports and logs, as content parts |
 | `codemode-sandbox/src/executor.ts` | 146 | Miniflare lifecycle, capability bridge, timeout |
-| `codemode-sandbox/src/filesystems.ts` | 86 | `state` on the host disk, `sandbox` in memory, `/node_modules` |
-| `codemode-claude-plugin/hooks/register.tsx` | 297 | The mod: the tool's row, drawn |
-| `codemode-sandbox/src/shell.ts` | 64 | `sh` as a provider, and the declarations for it |
-| `codemode-sandbox/src/bytes.ts` | 37 | Bytes across the host bridge, which JSON alone loses |
-| `codemode-mcp/src/describe.ts` | 42 | The bootstrap the description carries |
+| `codemode-sandbox/src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
+| `codemode-sandbox/src/filesystems.ts` | 114 | `state` on the host disk, `sandbox` in memory, `/node_modules` |
+| `codemode-sandbox/src/gateway/index.js` | 72 | The isolate's module map, and the Worker Loader call |
+| `codemode-sandbox/src/gateway/isolate/responses.js` | 68 | A fetched `Response`, tagged by what it was served as |
+| `codemode-sandbox/src/shell.ts` | 68 | `sh` as a provider, and the declarations for it |
+| `codemode-mcp/src/server.ts` | 67 | The `code` tool: description, schema, handler |
+| `codemode-sandbox/src/codec.ts` | 44 | Bytes across the host bridge, which JSON alone loses |
+| `codemode-sandbox/src/gateway/generate.js` | 43 | The modules that cannot exist before the call does |
+| `codemode-mcp/src/describe.ts` | 43 | The bootstrap the description carries |
+| `codemode-sandbox/src/gateway/isolate/executor.js` | 35 | The isolate's entrypoint: calls, tags, captures logs |
 | `codemode-sandbox/src/codemode.ts` | 24 | The one import of Cloudflare's packages, past the shim |
-| `codemode-sandbox/src/index.ts` | 12 | What a front end may import |
+| `codemode-sandbox/src/index.ts` | 14 | What a front end may import |
+| `codemode-sandbox/src/exportable.ts` | 11 | The one identifier check both generators use |
+| `codemode-sandbox/src/gateway/isolate/content.js` | 11 | What a module says it is returning |
 | `codemode-mcp/src/main.ts` | 9 | MCP entry point |
+| `codemode-sandbox/src/bytes.ts` | 8 | The host's half of the codec |
+| `codemode-sandbox/src/gateway/isolate/bytes.js` | 6 | The isolate's half of the codec |
 
 What is left of Cloudflare's is the ~45 `state.*` operations, `resolveProvider`, and the
 truncation the budget is made of. The isolate itself is not:

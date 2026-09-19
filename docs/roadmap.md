@@ -25,7 +25,8 @@ into `/node_modules`; `virtual:content` and `virtual:arguments` publish nothing,
 has to carry a sentence about each and the declarations a reader is told to go and read do not
 mention them.
 
-`publish()` in `filesystems.ts` already takes `{ name, namespace, description, types }` and writes
+`publish()` in `filesystems.ts` already takes `{ name, namespace, description, types, methods }`
+and writes
 both files. Tags are five fixed signatures and could be written by hand; arguments differ per call,
 so theirs would be generated from the keys at call time, which is also the only way a reader could
 see what a given call was given.

@@ -10,6 +10,44 @@ Asynchronous I/O ... not allowed within global scope."* Everything must run
 inside a handler. This is why the module exports a function rather than doing the
 work at its top level.
 
+## The rewrite's answer is what the handler returns, not what the module exports
+
+A module that awaits at its top level is rewritten so the work runs inside a handler, and that
+handler's return value is the whole answer — the isolate's entrypoint calls the default export and
+never reads the module's namespace. So anything exported *above* the first await stayed at module
+scope, was never named in the return, and vanished: no error, no empty value, just a missing key.
+A default export above the split was worse — it was left in place while the rewrite added its own,
+giving two `export default` statements and a module that does not parse.
+
+`hoist()` now collects every export wherever it sits and binds a default from either side of the
+split. `rewrite.test.ts` covers the four shapes end to end.
+
+## A default export that is not a function fails differently once rewritten
+
+Untouched, the isolate's entrypoint checks `typeof agent.default` and says *"the default export
+must be a function"*. Rewritten, the generated handler **is** that function, so the check passes
+and the module's own default is called inside it — `export default someArray` surfaced as
+*"__agent is not a function"*, leaking the name of a binding the agent never wrote. The rewrite
+now emits the same check against `__agent`, so both paths give the same sentence.
+
+## Two reported byte and image failures do not reproduce
+
+Both were logged on 2026-09-18 and neither survives a retest the following day, against the server
+this tree started at 10:14 on 2026-09-19.
+
+**`readFileBytes` answering with the char codes of `"[object Object]"`.** Round-tripped 14 bytes,
+4 KiB and 61,756 bytes — the size originally reported — through `virtual:state` and
+`virtual:sandbox` alike. Every one came back a `Uint8Array` with the length, checksum, head and
+tail it went in with.
+
+**`image()` refusing a payload past ~12 KiB with *"Invalid Base64 string"*.** A 12,308-character
+payload, the exact size bisected as failing, passes the content layer now; it fails later and
+accurately, on decoding, because the bytes were not an image: *"Unable to resize image … dimensions
+could not be read from the file header"*.
+
+Neither was chased to a cause. What is recorded is that the symptom is gone, so the next reader
+does not spend an afternoon on it.
+
 ## A capability method is now an export name, so it must be an identifier
 
 `state.*` methods reach the sandbox as `export const <name> = ...`, so a name that

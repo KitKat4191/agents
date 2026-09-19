@@ -9,7 +9,7 @@ Code configuration. A successor needs to know it exists.
 
 ```sh
 pnpm install
-pnpm -r build       # esbuild bundles the sandbox's gateway.js for the workerd target
+pnpm -r build       # esbuild bundles src/gateway/ for the workerd target
 pnpm -r test        # sandbox and MCP under node --test, the plugin under claude plugin test
 pnpm -r typecheck
 pnpm exec oxlint --format default packages
@@ -49,9 +49,10 @@ Settings edits and MCP server changes need a restart.
 
 ## The mod
 
-It draws the `code` tool's row for a call that passed `showCode`, and nothing else, so the hooks
-half can fail without touching what the tool does — but the MCP server it declares is how the tool arrives at all, so a session without
-the plugin has no tool. Run `claude plugin validate` on it after touching `hooks/` — a hooks module
+It draws the `code` tool's row for every call but one that passed `showCode: false`, and nothing
+else, so the hooks half can fail without touching what the tool does — but the MCP server it
+declares is how the tool arrives at all, so a session without the plugin has no tool. Run
+`claude plugin validate` on it after touching `hooks/` — a hooks module
 that fails to load registers nothing and says nothing, and an inert plugin looks exactly like a
 missing one.
 

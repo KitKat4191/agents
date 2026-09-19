@@ -75,9 +75,10 @@ mechanism. On it:
     /node_modules/<module>/index.d.ts     every name the module exports
     /workspace                            empty, writable, and never on the host disk
 
-The layout is Node's, because the agent already knows it: a bare specifier resolves
-to the directory of the same name, so `import { glob } from "state"` and
-`/node_modules/state/index.d.ts` are the same fact written twice. Discovery is
+The layout is Node's, because the agent already knows it: the directory is named for the
+specifier, and what it holds is a real `declare module "virtual:state" { … }` — so
+`import { glob } from "virtual:state"` and `/node_modules/virtual:state/index.d.ts` are the
+same fact written twice, and a compiler resolves the second to check the first. Discovery is
 `readdir`, and finding a signature is `searchFiles` — exploration is the API the
 agent already has, not a second one for documentation.
 
