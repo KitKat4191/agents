@@ -62,7 +62,8 @@
       ],
       "rules": {
         "eslint/no-magic-numbers": "off",
-        "eslint/max-lines-per-function": "off"
+        "eslint/max-lines-per-function": "off",
+        "unicorn/no-null": "off"
       }
     },
     {

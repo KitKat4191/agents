@@ -6,9 +6,9 @@
 		".": "./src/index.ts"
 	},
 	"scripts": {
-		"build": "esbuild src/gateway.js --bundle --format=esm --conditions=workerd --external:cloudflare:workers --outfile=dist/gateway.js",
+		"build": "node build.js",
 		"test": "pnpm run build && node --test src/*.test.ts",
-		"typecheck": "tsc -p tsconfig.json"
+		"typecheck": "tsc -p tsconfig.json && tsc -p src/gateway/tsconfig.json"
 	},
 	"dependencies": {
 		"@cfworker/json-schema": "^4.1.1",
@@ -18,6 +18,7 @@
 		"miniflare": "4.20260625.0"
 	},
 	"devDependencies": {
+		"@cloudflare/workers-types": "5.20260919.1",
 		"@types/node": "^26.5.1",
 		"esbuild": "^0.28.2",
 		"typescript": "7.0.2"

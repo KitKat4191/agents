@@ -1,0 +1,20 @@
+{
+	"compilerOptions": {
+		"target": "esnext",
+		"module": "esnext",
+		"moduleResolution": "bundler",
+		"moduleDetection": "force",
+		"types": ["@cloudflare/workers-types"],
+		"strict": true,
+		/* These files are plain JavaScript by necessity: what is worth checking here is the use of
+		   workerd's own globals, not a JSDoc annotation on every internal helper. */
+		"noImplicitAny": false,
+		"noEmit": true,
+		"allowJs": true,
+		"checkJs": true,
+		"allowImportingTsExtensions": true,
+		"skipLibCheck": true
+	},
+	"include": ["."],
+	"exclude": ["isolate/executor.js"]
+}
