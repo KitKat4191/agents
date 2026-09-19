@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { codeServer } from "./server.ts";
+import { plain } from "./timing.ts";
 
 const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
@@ -33,7 +34,7 @@ test("gives each tagged export its own part, naming the kind", async () => {
 		},
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "[exports — yaml, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{ type: "text", text: "untagged: 42\n", _meta: { "codemode/encoding": "yaml" } },
 		{
@@ -71,7 +72,7 @@ test("returns a tagged image as an image part", async () => {
 		},
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "[shot — image]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "image",
@@ -130,7 +131,7 @@ test("turns data the protocol would refuse into text rather than a refused part"
 		},
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "[shot — text]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",
@@ -146,7 +147,7 @@ test("leaves an untagged result exactly as it was", async () => {
 		arguments: { code: "export const answer = 6 * 7;" },
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "answer: 42\n", _meta: { "codemode/encoding": "yaml" } },
 	]);
 });
@@ -161,10 +162,10 @@ test("says which encoding a result carries, so a renderer need not guess", async
 		arguments: { code: 'export default async function () { return "Title: a page"; }' },
 	});
 
-	assert.deepEqual(structured.content, [
+	assert.deepEqual(plain(structured.content), [
 		{ type: "text", text: "a: 1\n", _meta: { "codemode/encoding": "yaml" } },
 	]);
-	assert.deepEqual(string.content, [
+	assert.deepEqual(plain(string.content), [
 		{ type: "text", text: "Title: a page", _meta: { "codemode/encoding": "text" } },
 	]);
 });
@@ -175,7 +176,7 @@ test("returns what a module logged beside what it answered", async () => {
 		arguments: { code: 'console.log("halfway");\nconsole.warn("careful");\n\nexport const answer = 42;' },
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "answer: 42\n", _meta: { "codemode/encoding": "yaml" } },
 		{ type: "text", text: "[console, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{

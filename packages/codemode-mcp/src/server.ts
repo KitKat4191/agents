@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 
 import { z } from "zod";
 
-import { parts } from "./content.ts";
+import { parts, timed } from "./content.ts";
 import { describe } from "./describe.ts";
 
 const paramsSchema = {
@@ -15,13 +15,6 @@ const paramsSchema = {
 	code: z
 		.string()
 		.describe("An ES module. It answers with what it exports, or with what its default export returns."),
-	summary: z
-		.string()
-		.optional()
-		.describe(
-			"What the code above is doing, as a gerund phrase of a few words, for the transcript row: " +
-				'"Reading the manifest", "Counting the tests". Sentence case, no trailing period.',
-		),
 	showCode: z
 		.boolean()
 		.optional()
@@ -61,7 +54,7 @@ export async function codeServer(executor: Sandbox): Promise<McpServer> {
 				return { content: [{ type: "text" as const, text: `Error: ${outcome.error}` }], isError: true };
 			}
 
-			return { content: parts(outcome.result, outcome.logs) };
+			return { content: timed(parts(outcome.result, outcome.logs), outcome.timing) };
 		},
 	);
 

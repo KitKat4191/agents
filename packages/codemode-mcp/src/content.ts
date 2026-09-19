@@ -1,4 +1,4 @@
-import { truncateResponse, truncateResult } from "codemode-sandbox";
+import { type Timing, truncateResponse, truncateResult } from "codemode-sandbox";
 import { Buffer } from "node:buffer";
 import YAML from "yaml";
 
@@ -201,6 +201,18 @@ function answered(value: unknown): Part[] {
 }
 
 /* What a call answered with, and after it whatever the module printed on the way. */
+/*
+ * Where the call's time went, carried where only a front end reads it: `_meta` never reaches the
+ * model, so a row can say what a call cost without the answer paying for the sentence.
+ */
+export function timed(content: Part[], timing: Timing | undefined): Part[] {
+	const [first, ...rest] = content;
+
+	if (first === undefined || timing === undefined) return content;
+
+	return [{ ...first, _meta: { ...first._meta, "codemode/timing": JSON.stringify(timing) } }, ...rest];
+}
+
 export function parts(value: unknown, logs: string[] = []): Part[] {
 	if (logs.length === 0) return answered(value);
 

@@ -9,6 +9,13 @@ after(async () => {
 	await sandbox.dispose();
 });
 
+/* Every answer carries where its time went; these tests are about the answer. */
+async function answered(code: string) {
+	const outcome = await sandbox.execute(code, []);
+
+	return Object.fromEntries(Object.entries(outcome).filter(([key]) => key !== "timing"));
+}
+
 /*
  * A module that awaits at its top level is rewritten so the work runs inside a handler. What the
  * module exported above the first await stays at module scope, and is part of the answer just the
@@ -23,14 +30,14 @@ test("answers with an export declared before the first await", async () => {
 		"collected.push(seen * 2);",
 	].join("\n");
 
-	assert.deepEqual(await sandbox.execute(code, []), { result: { collected: [42] }, logs: [] });
+	assert.deepEqual(await answered(code), { result: { collected: [42] }, logs: [] });
 });
 
 /* Named like any other export; the function itself is what JSON drops on the way back. */
 test("runs a module whose exported function sits above the first await", async () => {
 	const code = ["export function early() {", "\treturn 1;", "}", "", "await Promise.resolve(1);"].join("\n");
 
-	assert.deepEqual(await sandbox.execute(code, []), { result: {}, logs: [] });
+	assert.deepEqual(await answered(code), { result: {}, logs: [] });
 });
 
 /* Wherever it was written, the default export is what the handler calls. */
@@ -39,13 +46,13 @@ test("calls a default export declared above a top-level await", async () => {
 		"\n",
 	);
 
-	assert.deepEqual(await sandbox.execute(code, []), { result: 42, logs: [] });
+	assert.deepEqual(await answered(code), { result: 42, logs: [] });
 });
 
 test("refuses a default export that is not a function, rewritten or not", async () => {
 	const code = ["const value = [await Promise.resolve(1)];", "", "export default value;"].join("\n");
 
-	assert.deepEqual(await sandbox.execute(code, []), {
+	assert.deepEqual(await answered(code), {
 		error: "the default export must be a function",
 		logs: [],
 	});

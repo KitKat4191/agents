@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { after, test } from "node:test";
 
 import { codeServer } from "./server.ts";
+import { plain } from "./timing.ts";
 
 const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
@@ -67,7 +68,7 @@ test("tags fetched markdown by the content type it came with", async () => {
 		arguments: { code: fetching("text/markdown", "# Heading\n\nprose\n") },
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "[answer — markdown, 4 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",
@@ -84,7 +85,7 @@ test("leaves a fetched page as text, heading and all", async () => {
 		arguments: { code: fetching("text/plain", "# Heading\n\nprose\n") },
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "[answer — text, 4 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",
@@ -114,7 +115,7 @@ test("tags a diff by its hunk headers", async () => {
 		arguments: { code: String.raw`export const patch = "--- a\n+++ b\n@@ -1,2 +1,2 @@\n-one\n+two\n";` },
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "[patch — diff, 6 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",
@@ -131,7 +132,7 @@ test("leaves text that only looks like a document alone", async () => {
 		arguments: { code: String.raw`export const notes = "# Heading\n\n- one\nconst a = 1;\n";` },
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{
 			type: "text",
 			text: "notes: |\n  # Heading\n\n  - one\n  const a = 1;\n",
@@ -148,7 +149,7 @@ test("lets a module's own tag beat what the content would be taken for", async (
 		},
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "[patch — text, 4 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",
@@ -172,7 +173,7 @@ test("keeps a module's tag around a response it wrapped", async () => {
 		},
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "[answer — text, 4 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",

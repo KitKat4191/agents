@@ -7,7 +7,7 @@
  * swallows it.
  */
 export { truncateResponse, truncateResult } from "./codemode.ts";
-export { Sandbox, type ExecuteResult, type ResolvedProvider } from "./executor.ts";
+export { Sandbox, type ExecuteResult, type ResolvedProvider, type Timing } from "./executor.ts";
 export { discard, fsProvider, paths, provision, register } from "./filesystems.ts";
 export { prepare, type Prepared } from "./module.ts";
 export { NodeFileSystem } from "./node-fs.ts";

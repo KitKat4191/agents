@@ -10,10 +10,24 @@ const compatibilityDate = "2026-01-01";
 /* What `virtual:content` exports: each wraps a value so the front end knows how to draw it. */
 const contentTags = ["code", "diff", "markdown", "text", "image"];
 
+/*
+ * Where a call's time went. Only the host can tell these apart: it parses the module, waits on
+ * the isolate, and serves every capability the isolate calls back for.
+ */
+export interface Timing {
+	/* Parsing and rewriting the module, before anything ran. */
+	prepared: number;
+	/* Serving the isolate's capability calls — the part that is the host's own work. */
+	host: number;
+	/* From the call arriving to its answer, the other two included. */
+	total: number;
+}
+
 export interface ExecuteResult {
 	result: unknown;
 	error?: string;
 	logs?: string[];
+	timing?: Timing;
 }
 
 type ToolFunctions = Record<string, (...args: unknown[]) => Promise<unknown>>;
@@ -38,6 +52,8 @@ export class Sandbox {
 	readonly #configured: ResolvedProvider[];
 	#runtime: Miniflare | undefined;
 	#providers: ResolvedProvider[] = [];
+	/* Calls take their turn, so one accumulator is one call's worth of capability time. */
+	#hostMs = 0;
 	#queue: Promise<unknown> = Promise.resolve();
 
 	constructor(options: { timeoutMs?: number; providers?: ResolvedProvider[] } = {}) {
@@ -69,24 +85,42 @@ export class Sandbox {
 		providers: ResolvedProvider[],
 		args?: Record<string, unknown>,
 	): Promise<ExecuteResult> {
-		this.#providers = [...this.#configured, ...providers];
+		const started = this.#began(providers);
+		const names = this.#names();
+		const prepared = prepare(code, { ...names, ...(args ? { arguments: Object.keys(args) } : {}) });
+		const preparedMs = Date.now() - started;
 
-		const names = {
+		if ("error" in prepared) return { result: undefined, error: prepared.error };
+
+		try {
+			const answer = await this.#dispatch(prepared.source, names, args);
+
+			return {
+				...answer,
+				timing: { prepared: preparedMs, host: this.#hostMs, total: Date.now() - started },
+			};
+		} catch (error) {
+			await this.dispose();
+			return { result: undefined, error: errorText(error) };
+		}
+	}
+
+/* The providers this call stands on, a fresh host clock, and the moment it began. */
+	#began(providers: ResolvedProvider[]): number {
+		this.#providers = [...this.#configured, ...providers];
+		this.#hostMs = 0;
+
+		return Date.now();
+	}
+
+	/* What a module may import, by provider: the capabilities standing on this call's isolate. */
+	#names(): Record<string, string[]> {
+		return {
 			...Object.fromEntries(
 				this.#providers.map((provider) => [provider.name, Object.keys(provider.fns)]),
 			),
 			content: contentTags,
 		};
-		const prepared = prepare(code, { ...names, ...(args ? { arguments: Object.keys(args) } : {}) });
-
-		if ("error" in prepared) return { result: undefined, error: prepared.error };
-
-		try {
-			return await this.#dispatch(prepared.source, names, args);
-		} catch (error) {
-			await this.dispose();
-			return { result: undefined, error: errorText(error) };
-		}
 	}
 
 	async dispose(): Promise<void> {
@@ -132,6 +166,7 @@ export class Sandbox {
 	async #serve(request: Request): Promise<Response> {
 		const { provider, method, args } = (await request.json()) as Dispatch;
 		const fn = this.#providers.find((entry) => entry.name === provider)?.fns[method];
+		const started = Date.now();
 
 		try {
 			if (!fn) throw new Error(`unknown capability ${provider}.${method}`);
@@ -141,6 +176,8 @@ export class Sandbox {
 			return Response.json({ value: pack(value) });
 		} catch (error) {
 			return Response.json({ error: errorText(error) });
+		} finally {
+			this.#hostMs += Date.now() - started;
 		}
 	}
 }

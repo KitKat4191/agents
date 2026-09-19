@@ -276,17 +276,19 @@ test("enforces the configured timeout in the sandbox, leaving the runtime usable
 	const impatient = new Sandbox({ timeoutMs: 2000 });
 
 	try {
-		assert.deepEqual(
-			await impatient.execute("export default async () => new Promise(() => {});", []),
-			{
-				error: "Execution timed out",
-				logs: [],
-			},
+		const { timing: slow, ...timedOut } = await impatient.execute(
+			"export default async () => new Promise(() => {});",
+			[],
 		);
-		assert.deepEqual(await impatient.execute("export default async () => 7;", []), {
-			result: 7,
-			logs: [],
-		});
+		const { timing: quick, ...answered } = await impatient.execute(
+			"export default async () => 7;",
+			[],
+		);
+
+		assert.deepEqual(timedOut, { error: "Execution timed out", logs: [] });
+		assert.deepEqual(answered, { result: 7, logs: [] });
+		assert.equal(typeof slow?.total, "number");
+		assert.equal(typeof quick?.prepared, "number");
 	} finally {
 		await impatient.dispose();
 	}

@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 import { STATE_TYPES as stateTypes } from "@cloudflare/shell";
 
 import { codeServer } from "./server.ts";
+import { plain } from "./timing.ts";
 
 const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
@@ -68,18 +69,19 @@ test("serves a call's arguments as a module it imports", async () => {
 		},
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "doubled: 42\n", _meta: { "codemode/encoding": "yaml" } },
 	]);
 });
 
-test("offers summary and arguments as optional", async () => {
+/* The row's label is drawn from the module by a cheap model, so a call spends nothing naming itself. */
+test("offers arguments as optional, and asks for no summary", async () => {
 	const { tools } = await client.listTools();
 	const schema = tools[0]?.inputSchema as { required?: string[]; properties: Record<string, unknown> };
 
 	assert.deepEqual(schema.required, ["code"]);
-	assert.equal(typeof schema.properties.summary, "object");
 	assert.equal(typeof schema.properties.arguments, "object");
+	assert.equal(schema.properties.summary, undefined);
 });
 
 test("offers showCode as optional, drawn unless a call passes false", async () => {
@@ -104,7 +106,7 @@ test("runs a call that asks for the module to be shown", async () => {
 		arguments: { code: "export default async function () { return 2 + 2; }", showCode: true },
 	});
 
-	assert.deepEqual(result.content, [
+	assert.deepEqual(plain(result.content), [
 		{ type: "text", text: "4", _meta: { "codemode/encoding": "text" } },
 	]);
 });
