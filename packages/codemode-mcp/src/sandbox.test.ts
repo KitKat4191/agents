@@ -2,7 +2,9 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { Sandbox, sandboxProvider, stateProvider } from "codemode-sandbox";
 import assert from "node:assert/strict";
-import { access } from "node:fs/promises";
+import { access, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { after, test } from "node:test";
 
 import { STATE_TYPES as stateTypes } from "@cloudflare/shell";
@@ -18,8 +20,11 @@ const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
 await wrapped.connect(serverTransport);
 await client.connect(clientTransport);
 
+const scratch = await mkdtemp(join(tmpdir(), "codemode-bytes-"));
+
 after(async () => {
 	await sandbox.dispose();
+	await rm(scratch, { recursive: true, force: true });
 });
 
 async function run(code: string) {
@@ -147,4 +152,66 @@ export default async function () {
 	return exists({ path: "/etc/passwd" });
 }`);
 	assert.equal(text, "false");
+});
+
+/*
+ * The bridge to the host is JSON in both directions, and a Uint8Array does not survive it on its
+ * own: it leaves as a plain indexed object and what comes back is one too. Both filesystems take
+ * and return bytes, so a round trip is what proves the two sides still agree on the tagging.
+ */
+test("carries bytes through the sandbox filesystem unchanged", async () => {
+	const { text } = await run(`import { writeFileBytes, readFileBytes, stat } from "virtual:sandbox";
+
+export default async function () {
+	const written = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 250, 255]);
+
+	await writeFileBytes({ path: "/workspace/bytes.bin", content: written });
+
+	const read = await readFileBytes({ path: "/workspace/bytes.bin" });
+
+	return {
+		size: (await stat({ path: "/workspace/bytes.bin" })).size,
+		isUint8Array: read instanceof Uint8Array,
+		bytes: [...read],
+	};
+}`);
+
+	assert.deepEqual(YAML.parse(text), {
+		size: 12,
+		isUint8Array: true,
+		bytes: [137, 80, 78, 71, 13, 10, 26, 10, 0, 1, 250, 255],
+	});
+});
+
+test("carries bytes to the host filesystem unchanged", async () => {
+	const file = join(scratch, "bytes.bin");
+	const { text } = await run(`import { writeFileBytes, readFileBytes } from "virtual:state";
+
+export default async function () {
+	await writeFileBytes({ path: ${JSON.stringify(file)}, content: new Uint8Array([0, 127, 128, 255]) });
+
+	return [...(await readFileBytes({ path: ${JSON.stringify(file)} }))];
+}`);
+
+	assert.deepEqual(YAML.parse(text), [0, 127, 128, 255]);
+	assert.deepEqual([...(await readFile(file))], [0, 127, 128, 255]);
+});
+
+/*
+ * The codec walks a value looking for bytes in it, so it has to stop at anything that is not a
+ * plain object: the Date stat() carries is JSON's own to serialise, and recursing into one would
+ * leave {} behind.
+ */
+test("leaves a value the codec does not own alone", async () => {
+	const { text } = await run(`import { writeFile, stat } from "virtual:sandbox";
+
+export default async function () {
+	await writeFile({ path: "/workspace/dated.txt", content: "when" });
+
+	const { mtime } = await stat({ path: "/workspace/dated.txt" });
+
+	return { type: typeof mtime, parses: Number.isFinite(Date.parse(mtime)) };
+}`);
+
+	assert.deepEqual(YAML.parse(text), { type: "string", parses: true });
 });

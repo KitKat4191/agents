@@ -9,6 +9,44 @@ function dispose(resource) {
 	resource?.[Symbol.dispose]?.();
 }
 
+/*
+ * Bytes do not survive the JSON the host bridge is made of: a Uint8Array leaves as a plain
+ * indexed object, and a Buffer read off disk comes back as one. Both sides tag them instead.
+ * The host's half is src/bytes.ts, which differs only in reaching for Buffer where workerd has
+ * base64 methods on Uint8Array itself.
+ */
+function bytesModule() {
+	return `const tag = "codemode/bytes";
+
+function plain(value) {
+	if (typeof value !== "object" || value === null) return false;
+
+	const prototype = Object.getPrototypeOf(value);
+
+	return prototype === Object.prototype || prototype === null;
+}
+
+export function pack(value) {
+	if (value instanceof Uint8Array) return { [tag]: value.toBase64() };
+	if (Array.isArray(value)) return value.map((entry) => pack(entry));
+	if (!plain(value)) return value;
+
+	return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, pack(entry)]));
+}
+
+export function unpack(value) {
+	if (Array.isArray(value)) return value.map((entry) => unpack(entry));
+	if (!plain(value)) return value;
+
+	const encoded = value[tag];
+
+	if (typeof encoded === "string") return Uint8Array.fromBase64(encoded);
+
+	return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, unpack(entry)]));
+}
+`;
+}
+
 function capabilityModule(provider, methods) {
 	const exported = methods
 		.filter((method) => identifier.test(method))
@@ -16,17 +54,18 @@ function capabilityModule(provider, methods) {
 		.join("\n");
 
 	return `import { env } from "cloudflare:workers";
+import { pack, unpack } from "./bytes.js";
 
 async function call(method, args) {
 	const response = await env.HOST.fetch("http://host/", {
 		method: "POST",
-		body: JSON.stringify({ provider: ${JSON.stringify(provider)}, method, args }),
+		body: JSON.stringify({ provider: ${JSON.stringify(provider)}, method, args: pack(args) }),
 	});
 	const reply = await response.json();
 
 	if (reply.error) throw new Error(reply.error);
 
-	return reply.value;
+	return unpack(reply.value);
 }
 
 ${exported}
@@ -100,6 +139,7 @@ function argumentsModule(args) {
 
 function sandboxModules({ code, names, timeoutMs, args }) {
 	const modules = {
+		"bytes.js": { js: bytesModule() },
 		"executor.js": { js: entrypointModule(timeoutMs) },
 		"main.js": { js: code },
 	};

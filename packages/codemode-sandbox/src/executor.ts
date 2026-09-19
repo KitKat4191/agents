@@ -1,5 +1,6 @@
 import { Miniflare } from "miniflare";
 
+import { pack, unpack } from "./bytes.ts";
 import { prepare } from "./module.ts";
 
 const defaultTimeoutMs = 120_000;
@@ -114,7 +115,10 @@ export class Sandbox {
 
 		try {
 			if (!fn) throw new Error(`unknown capability ${provider}.${method}`);
-			return Response.json({ value: await fn(...args) });
+
+			const value = await fn(...(unpack(args) as unknown[]));
+
+			return Response.json({ value: pack(value) });
 		} catch (error) {
 			return Response.json({ error: errorText(error) });
 		}
