@@ -54,11 +54,11 @@ function labelOf(call: Call, source: string): Record<string, unknown> {
 	return summary ? { summary } : { lines: source.split("\n").length };
 }
 
-/* The module a call asked to have drawn, or nothing when it did not ask or carries no code. */
+/* The module a call left to be drawn, or nothing when it opted out or carries no code. */
 function moduleOf(call: Call): string | undefined {
 	const { code, showCode } = (call.input ?? {}) as { code?: unknown; showCode?: unknown };
 
-	if (typeof code !== "string" || showCode !== true) return undefined;
+	if (typeof code !== "string" || showCode === false) return undefined;
 
 	return code.replace(/\s+$/u, "");
 }
@@ -213,7 +213,7 @@ function Drawn({
  * `--verbose`); collapsed, `ToolGroup` draws one summary line and this never fires. A rewrite of
  * `ToolGroup.calls` is ignored, so that is the one view the row can change.
  *
- * Only a call that asked for it: `showCode` is the opt-in, and `summary` names it in the header.
+ * Every call but one that passed `showCode: false`, with `summary` naming it in the header.
  *
  * @param on the engine's registrar
  */

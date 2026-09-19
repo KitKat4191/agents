@@ -26,7 +26,8 @@ const paramsSchema = {
 		.boolean()
 		.optional()
 		.describe(
-			"Draw the module in the transcript, line by line, in place of the one escaped line a tool row shows.",
+			"Draw the module in the transcript, line by line, in place of the one escaped line a tool row shows. " +
+				"On by default; pass false to keep the one line.",
 		),
 };
 

@@ -23,7 +23,7 @@ function row(props: Record<string, unknown>) {
 		props: {
 			tool_use_id: "call-1",
 			tool,
-			input: { code: module, showCode: true },
+			input: { code: module },
 			output: [{ type: "text", text: result, _meta: { "codemode/encoding": "yaml" } }],
 			isRunning: false,
 			isErrored: false,
@@ -91,7 +91,7 @@ describe("register", () => {
 	test("the header carries the summary alone, not the arguments under it", async ($, on) => {
 		beneath(on);
 
-		const input = { code: module, showCode: true, summary: "reads a file", arguments: { path: "/x" } };
+		const input = { code: module, summary: "reads a file", arguments: { path: "/x" } };
 		const tree = await $.ui.render(row({ input }));
 
 		expect(lines(tree)).toEqual(['{"summary":"reads a file"}', "  ⎿  "]);
@@ -100,7 +100,7 @@ describe("register", () => {
 	test("a call that gave a summary is headed by it, not by a line count", async ($, on) => {
 		beneath(on);
 
-		const input = { code: module, showCode: true, summary: "reads the hostname" };
+		const input = { code: module, summary: "reads the hostname" };
 		const tree = await $.ui.render(row({ input }));
 
 		expect(lines(tree)).toEqual(['{"summary":"reads the hostname"}', "  ⎿  "]);
@@ -135,7 +135,7 @@ describe("register", () => {
 		beneath(on);
 
 		const long = Array.from({ length: 200 }, (entry, index) => `const line${index} = ${index};`);
-		const drawn = await $.ui.render(row({ input: { code: long.join("\n"), showCode: true } }));
+		const drawn = await $.ui.render(row({ input: { code: long.join("\n") } }));
 
 		expect(blocks(drawn)[0]?.source).toBe(long.join("\n"));
 		expect(lines(drawn)).toEqual(['{"lines":200}', "  ⎿  "]);
@@ -165,22 +165,23 @@ describe("register", () => {
 		expect(prose(tree)).toEqual([]);
 	});
 
-	test("a call that did not ask to be shown is left to the engine", async ($, on) => {
-		on("ui.render", () => ({ type: "Text", children: ["drawn beneath"] }));
+	test("showCode still says whether the module is drawn", async ($, on) => {
+		beneath(on);
 
-		const omitted = await $.ui.render(row({ input: { code: module } }));
+		const asked = await $.ui.render(row({ input: { code: module, showCode: true } }));
 		const refused = await $.ui.render(row({ input: { code: module, showCode: false } }));
 
-		expect(lines(omitted)).toEqual(["drawn beneath"]);
-		expect(lines(refused)).toEqual(["drawn beneath"]);
-		expect(blocks(omitted)).toEqual([]);
+		expect(blocks(asked)).toEqual([
+			{ source: module, language: "typescript", startLine: 1 },
+			{ source: result, language: "yaml" },
+		]);
 		expect(blocks(refused)).toEqual([]);
 	});
 
 	test("a row whose input carries no code is left to the engine", async ($, on) => {
 		on("ui.render", () => ({ type: "Text", children: ["drawn beneath"] }));
 
-		const drawn = await $.ui.render(row({ input: { other: "thing", showCode: true } }));
+		const drawn = await $.ui.render(row({ input: { other: "thing" } }));
 
 		expect(lines(drawn)).toEqual(["drawn beneath"]);
 		expect(blocks(drawn)).toEqual([]);

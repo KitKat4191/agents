@@ -81,7 +81,7 @@ test("offers summary and arguments as optional", async () => {
 	assert.equal(typeof schema.properties.arguments, "object");
 });
 
-test("offers showCode as an optional opt-in, so a call that omits it still runs", async () => {
+test("offers showCode as optional, drawn unless a call passes false", async () => {
 	const { tools } = await client.listTools();
 	const schema = tools[0]?.inputSchema as {
 		properties: Record<string, { type: string; description: string }>;
@@ -91,7 +91,8 @@ test("offers showCode as an optional opt-in, so a call that omits it still runs"
 	assert.deepEqual(schema.properties.showCode, {
 		type: "boolean",
 		description:
-			"Draw the module in the transcript, line by line, in place of the one escaped line a tool row shows.",
+			"Draw the module in the transcript, line by line, in place of the one escaped line a tool row shows. " +
+			"On by default; pass false to keep the one line.",
 	});
 	assert.deepEqual(schema.required, ["code"]);
 });
