@@ -171,3 +171,20 @@ test("says which encoding a result carries, so a renderer need not guess", async
 		{ type: "text", text: "Title: a page", _meta: { "codemode/encoding": "text" } },
 	]);
 });
+
+test("returns what a module logged beside what it answered", async () => {
+	const result = await client.callTool({
+		name: "code",
+		arguments: { code: 'console.log("halfway");\nconsole.warn("careful");\n\nexport const answer = 42;' },
+	});
+
+	assert.deepEqual(result.content, [
+		{ type: "text", text: "answer: 42\n", _meta: { "codemode/encoding": "yaml" } },
+		{ type: "text", text: "[console, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
+		{
+			type: "text",
+			text: "halfway\n[warn] careful",
+			_meta: { "codemode/encoding": "text" },
+		},
+	]);
+});

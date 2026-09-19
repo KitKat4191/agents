@@ -154,7 +154,15 @@ function answered(value: unknown): Part[] {
 	return [...remainder, ...tagged.flatMap(([name, entry]) => tagging(name, entry as Envelope))];
 }
 
-/* What a call answered with, as the content parts a front end can draw. */
-export function parts(value: unknown): Part[] {
-	return answered(value);
+/* What a call answered with, and after it whatever the module printed on the way. */
+export function parts(value: unknown, logs: string[] = []): Part[] {
+	if (logs.length === 0) return answered(value);
+
+	const printed = logs.join("\n");
+
+	return [
+		...answered(value),
+		announce(`console${extent(printed)}`),
+		{ type: "text", text: truncateResponse(printed, budget), _meta: { "codemode/encoding": "text" } },
+	];
 }

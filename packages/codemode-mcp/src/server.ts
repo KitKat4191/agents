@@ -58,7 +58,7 @@ export function codeServer(executor: Sandbox): McpServer {
 				return { content: [{ type: "text" as const, text: `Error: ${outcome.error}` }], isError: true };
 			}
 
-			return { content: parts(outcome.result) };
+			return { content: parts(outcome.result, outcome.logs) };
 		},
 	);
 
