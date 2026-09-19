@@ -36,9 +36,9 @@ Both were logged on 2026-09-18 and neither survives a retest the following day, 
 this tree started at 10:14 on 2026-09-19.
 
 **`readFileBytes` answering with the char codes of `"[object Object]"`.** Round-tripped 14 bytes,
-4 KiB and 61,756 bytes — the size originally reported — through `virtual:state` and
-`virtual:sandbox` alike. Every one came back a `Uint8Array` with the length, checksum, head and
-tail it went in with.
+4 KiB and 61,756 bytes — the size originally reported — through both filesystems it had at the
+time. Every one came back a `Uint8Array` with the length, checksum, head and tail it went in
+with.
 
 **`image()` refusing a payload past ~12 KiB with *"Invalid Base64 string"*.** A 12,308-character
 payload, the exact size bisected as failing, passes the content layer now; it fails later and
@@ -47,6 +47,32 @@ could not be read from the file header"*.
 
 Neither was chased to a cause. What is recorded is that the symptom is gone, so the next reader
 does not spend an afternoon on it.
+
+## A script in scratch cannot import the project's dependencies
+
+Node resolves a bare specifier by walking up from the script's own directory, never from the
+working directory. Scratch sits under the system temp directory, so a module written there and
+run with `node` fails with `ERR_MODULE_NOT_FOUND` however `cwd` is set.
+
+Verified with identical bytes in two places and the same `cwd`: the copy under the project
+resolved `codemode-sandbox` and printed its 46 method names, the copy in scratch did not. Scratch
+is for data and for scripts that stand alone; one that needs the project's dependencies belongs in
+the project.
+
+## A capability the description does not name is a capability that does not exist
+
+An audited 114-call session made 92 `sh` calls, none through the host filesystem and three
+through the in-memory one, all inside its first three minutes. It composed a twenty-line Node
+script into a heredoc to write files the filesystem capability could have written, and then
+reported that codemode should grow a capability for reaching the host disk — which was installed,
+loaded, and listed in the output of its own first call.
+
+Discovery was not the failure: the session read the module list first, exactly as instructed.
+`describe.ts` named the in-memory filesystem three times and the host one never, put that one's
+five signatures in the block a reader skims, and recommended `replaceInFile` without saying which
+module it came from. There is one filesystem now, so there is nothing left to name wrongly, but
+the lesson outlives the fix: what the bootstrap does not name is not found, however discoverable
+it is.
 
 ## A capability method is now an export name, so it must be an identifier
 
@@ -164,8 +190,8 @@ sessions of the same plugin read and write the same keys. Keying the daemon's ad
 and killed it at its own `session.end`, in the middle of the first session's work. Found by
 running it: a headless session ended and this session's daemon went with it.
 
-Sharing was wrong even where it worked, because a daemon holds the in-memory `sandbox`
-filesystem the code writes to, so two sessions sharing one share `/workspace`. The key is
+Sharing was wrong even where it worked, because a daemon's scratch and declarations are
+named for its own process, so two sessions sharing one share both. The key is
 `address:<session id>` now, and `session.end` carries the ending session's own id.
 
 ## `claude plugin test` and `validate` are not in `--help`

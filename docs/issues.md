@@ -63,26 +63,6 @@ breaking the gate on purpose.
 ran for two minutes with no output and had to be killed. Guard the undefined case; the engine
 placeholder and every leaf element hit it.
 
-## The description names one of the three capability modules, and it is the wrong one
-
-Audited over a 114-call session (*JS SDK bannedAt validation error*, 2026-09-19): **92 calls used
-`sh`, none used `virtual:state`, and three used `virtual:sandbox` — all in the first three
-minutes.** To patch a minified bundle the session built a twenty-line Node script as a JavaScript
-string inside its module and shipped it to disk through a heredoc, hand-escaping its backticks
-through `String.raw` and string concatenation. Five calls wrote host files that way, nineteen more
-read them through `cat`, `sed -n` and `grep -n`. It then reported that codemode should grow a
-capability for reaching the host disk. All of it is `state.writeFile`, `state.readFile`,
-`state.replaceInFile` and `state.searchFiles`.
-
-`describe.ts` names `virtual:sandbox` three times and `virtual:state` never. It puts the in-memory
-filesystem's five signatures in the one code block a reader will skim, and makes the worked example
-`import { readdir } from "virtual:sandbox"`. Two paragraphs later it recommends `replaceInFile` and
-`replaceInFiles` without naming the module they come from, so a reader shown only `virtual:sandbox`
-files those under the in-memory filesystem too.
-
-Discovery itself works: the session read `/node_modules` first as instructed, and its first call
-listed all three modules. The description steers past what discovery found. Name all three, with
-one line each saying which disk it touches.
 
 ## Truncation keeps the head, and a crashed process puts its error at the tail
 
@@ -168,7 +148,8 @@ compiles and that the replacement is literal.
   for every kind it draws; the `ToolGroup` hook, which puts summaries under the collapsed line,
   has none. It was written after the render sites were understood and never got the same pass.
 - **`virtual:content` and `virtual:arguments` publish no declarations.** The bootstrap tells a
-  reader to look in `/node_modules`, and those two are not there. So the signatures get guessed:
+  reader to look in the declarations directory, and those two are not there. So the signatures
+  get guessed:
   a session passed a `Uint8Array` to `image()`, got *"bytes is not iterable"*, and spent two
   calls learning it wanted base64. See the roadmap.
 - **`Image` is drawn at a fixed 60×20 cells.** A guess, not a measurement, and a picture has no

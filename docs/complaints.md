@@ -128,7 +128,7 @@ observation means anything.
 
 It cuts the other way too. A server keeps serving whatever it loaded at startup, so a capability
 removed from the tree — `git reset` over the commit that added it — stays live until something
-restarts it, and `/node_modules` lists a module whose source is nowhere on disk.
+restarts it, and the declarations list a module whose source is nowhere on disk.
 
 The corollary is that a change to the tool cannot be watched working in the session that makes it.
 Flipping `showCode` to draw by default is verified by sixteen unit tests and by nothing that

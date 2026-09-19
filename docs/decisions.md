@@ -56,7 +56,7 @@ whole of the work: three hand-written file capabilities became ~45 of theirs —
 search, glob, diff, JSON queries, transactional multi-file edits — each running in
 the Node host under the same operating-system permissions as before.
 
-What it cost, until the declarations moved onto the sandbox filesystem: a ~12 KB
+What it cost, until the declarations moved onto disk as files of their own: a ~12 KB
 tool description, of which 10.7 KB was Cloudflare's `STATE_TYPES` pasted in whole,
 on every context whether or not the tool was used.
 
@@ -67,32 +67,30 @@ Anthropic, [Code execution with MCP](https://www.anthropic.com/engineering/code-
 on-demand, rather than reading them all up-front." Their file tree is a real
 directory of MCP servers; here it is one `code` tool, so the tree had to be built.
 
-`sandbox` is a second `state.*` — the same 46 operations, the same declarations —
-over `InMemoryFs` instead of the host disk. It costs one extra provider and no new
-mechanism. On it:
+There is one filesystem and it is the real one. A second, in-memory one stood beside it until
+it was deleted: it bought no containment — the host filesystem was always unbounded and `sh`
+always ran anything — and what it reliably produced was the belief that no real one existed.
+What the agent is handed instead is two real directories, one set per server process:
 
-    /node_modules/<module>/package.json   name, description, types
-    /node_modules/<module>/index.d.ts     every name the module exports
-    /workspace                            empty, writable, and never on the host disk
+    <tmp>/codemode-<pid>/declarations/   one file per importable module
+    <tmp>/codemode-<pid>/workspace       scratch, also named in `virtual:arguments`
 
-The layout is Node's, because the agent already knows it: the directory is named for the
-specifier, and what it holds is a real `declare module "virtual:state" { … }` — so
-`import { glob } from "virtual:state"` and `/node_modules/virtual:state/index.d.ts` are the
-same fact written twice, and a compiler resolves the second to check the first. Discovery is
-`readdir`, and finding a signature is `searchFiles` — exploration is the API the
-agent already has, not a second one for documentation.
+Each declaration file is a real `declare module "virtual:fs" { … }` — so
+`import { glob } from "virtual:fs"` and the file are the same fact written twice, and a
+compiler resolves the second to check the first. Discovery is `readdir`, finding a signature
+is `searchFiles`, and `cat` reaches them too: exploration is the API the agent already has,
+and now so is the shell's.
 
 The description is what is left once none of that has to be in it: 1.7 KB, down
-from ~12 KB. It carries the module rule, the shape of the filesystem, and five
-`sandbox` signatures — the minimum to read the rest, since you cannot `readFile`
+from ~12 KB. It carries the module rule, where the declarations are, and five
+`virtual:fs` signatures — the minimum to read the rest, since you cannot `readFile`
 your way to `readFile`. Those five are quoted verbatim from `STATE_TYPES` and a test
 fails if they drift.
 
-Two things this buys beyond the tokens. Intermediate work has somewhere to go that
-is neither the host disk nor a context window, which is the same argument as the
-tool itself applied to its own scratch. And a declaration read into the sandbox can
-be filtered there, so asking what `replaceInFiles` takes costs three lines rather
-than 10.7 KB.
+Two things this buys beyond the tokens. Intermediate work has somewhere to go that is
+not a context window, which is the same argument as the tool itself applied to its own
+scratch. And a declaration read into the isolate can be filtered there, so asking what
+`replaceInFiles` takes costs three lines rather than 10.7 KB.
 
 The article's other suggestion, a `search_tools` tool, was rejected: it is a second
 tool to find before you can find anything, and Claude Code defers MCP tools behind

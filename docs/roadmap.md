@@ -20,10 +20,10 @@ either way, so the tool works and only the row falls back.
 
 Tagging is built: `virtual:content` wraps a value, `content.ts` splits each tagged export into its
 own part, and the row draws each as what it says it is. What is missing is where a reader finds out
-that it exists. `virtual:state` and `virtual:sandbox` publish a `package.json` and an `index.d.ts`
-into `/node_modules`; `virtual:content` and `virtual:arguments` publish nothing, so the bootstrap
-has to carry a sentence about each and the declarations a reader is told to go and read do not
-mention them.
+that it exists. `virtual:fs` and `virtual:codemode` each publish a declaration file into the
+directory the description names; `virtual:content` and `virtual:arguments` publish nothing, so the
+bootstrap has to carry a sentence about each and the declarations a reader is told to go and read
+do not mention them.
 
 `publish()` in `filesystems.ts` already takes `{ name, namespace, description, types, methods }`
 and writes
@@ -32,54 +32,12 @@ so theirs would be generated from the keys at call time, which is also the only 
 see what a given call was given.
 
 Doing it buys back description budget — the cap was raised from 2000 to 2400 to fit the idioms, and
-anything a reader can discover on demand belongs in `/node_modules` instead of in every request.
+anything a reader can discover on demand belongs beside the other declarations instead of in every
+request.
 
-## After that: one filesystem, mounted
-
-Two `FileSystem` drivers behind two modules is the wrong seam. `state` and `sandbox`
-differ only in which disk they reach, yet each is a separate import carrying its own
-11.5 KB of declarations — and because `@cloudflare/shell` generates both from one
-hard-coded `STATE_TYPES`, the sandbox's copy declared the wrong module until
-`declaredAs` rewrote it. One driver removes that defect instead of correcting it.
-
-The shape: a `MountedFileSystem implements FileSystem` holding a table — `/host` to
-`NodeFileSystem`, `/workspace` to `InMemoryFs`, `/node_modules` to the declarations,
-read-only — routing each call by longest-prefix match and translating paths on the way
-back. `filesystems.ts` collapses to one `stateToolsFromBackend`, one provider, one set
-of declarations. Which disk a call reaches stops being a property of the import and
-becomes a property of the path, the way every other filesystem works. Staging a file is
-then `cp` across mounts, and `/host` is the live view that `./virtual` only snapshots.
-
-Capabilities import under their own specifiers after that, starting with
-`virtual:fs/promises` — an API the model already knows, in place of generated `state.*`
-declarations. Verified by running it: `gateway.js` keys the module map by provider name
-and workerd's loader takes the key literally, so `virtual:fs/promises`, `virtual:fs` and
-even `node:fs/promises` all resolve and import cleanly. Take the `virtual:` prefix and
-not that last one: an agent importing `node:fs/promises` and getting a subset will read
-every missing member as a Node bug.
-
-`/node_modules` mounts at the root, never under `/workspace`. Declarations sitting in
-the agent's own writable scratch are declarations it can corrupt or delete.
-
-**What to settle first, because neither is a detail:**
-
-- **Isolation moves from construction to code.** Today the sandbox cannot reach the host
-  disk because `InMemoryFs` has no way to. Afterwards it cannot because prefix matching
-  is correct — and `symlink` and `realpath` are both on the `FileSystem` interface, so a
-  link under `/host` is a way out of the tree. Mount `/host` read-only by default, or
-  root it at the project, and leave the mount table as the only place that decides.
-- **`fs/promises` is poorer than the stdlib it replaces.** `searchFiles`,
-  `replaceInFiles`, `walkTree`, `planEdits`/`applyEditPlan` with rollback and the archive
-  operations have no equivalent in it, and those are the ones that save round trips.
-  Either keep them under a second specifier or accept losing them. A shim also cannot
-  offer `open()`/`FileHandle`, streams, `watch` or anything fd- or offset-based, because
-  the backend is whole-file only — declare the subset tightly and make the absent members
-  throw with a pointer to the replacement.
-
-Sizing: roughly 120 lines for the mount table and 120 for the shim and its declarations,
-against the deletion of `sandboxProvider`, `declaredAs` and one of the two declaration
-files. The bootstrap the agent reads before it can do anything drops from 23 KB to an
-estimated 2 KB.
+`publish()` now writes one real file per module into a directory the description names, so this is
+two more calls to it — one for `virtual:content`, one for `virtual:arguments` — and their types,
+which are five fixed signatures and a per-call shape respectively.
 
 ## Dependencies the agent can import
 
@@ -121,7 +79,7 @@ wanted. Both belong behind a flag that is off. When a package is missing, name t
 instead — `pnpm add zod` in the project — which puts a person at the point where
 supply-chain decisions belong.
 
-Separately, and nearly free: let the agent import a module it wrote to `/workspace`.
+Separately, and nearly free: let the agent import a module it wrote to its scratch directory.
 Relative specifiers already resolve, so this needs only `prepare` reading the file in.
 
 **What to settle first:**

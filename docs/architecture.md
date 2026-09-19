@@ -27,7 +27,7 @@ Three packages, each with one job:
    which is 1.7 KB of bootstrap and no declarations at all. It calls
    `executor.execute(code, [shell], args)` and turns what comes back into content parts.
 6. **`Sandbox`** (`codemode-sandbox/src/executor.ts`, ours) takes each call in turn,
-   prepends the providers it was configured with — `state` and `sandbox` — parses
+   prepends the providers it was configured with — `fs` — parses
    the module with acorn (`codemode-sandbox/src/module.ts`) and refuses anything workerd would
    report only as `Failed to start Worker:`. It POSTs the module to a long-lived
    Miniflare instance, which runs the `workerd` binary as a child process.
@@ -53,10 +53,9 @@ Every module is named `virtual:*`, and the name says these are host bindings rat
 
 | | |
 | --- | --- |
-| `virtual:state` | the host filesystem, under the permissions of whoever runs the server |
-| `virtual:sandbox` | a filesystem of its own, in memory, kept between calls |
-| `virtual:codemode` | `sh` on the host, for what the filesystems cannot do |
-| `virtual:arguments` | what the call passed, over `cwd`, `home` and `platform` given to every call |
+| `virtual:fs` | the filesystem, under the permissions of whoever runs the server |
+| `virtual:codemode` | `sh` on the same machine, for what the filesystem cannot do |
+| `virtual:arguments` | what the call passed, over `cwd`, `home`, `platform` and `scratch` given to every call |
 | `virtual:content` | `code`, `diff`, `markdown`, `text`, `image` — tags, not calls |
 | `responses.js` | not imported by a module: what turns an exported `Response` into its tag |
 
@@ -147,7 +146,7 @@ tests rather than assumed:
 | --- | --- |
 | `fetch(...)` | reaches it — workerd fetches, and the isolate opens no socket of its own |
 | `import("node:fs")` | `No such module "node:fs"` |
-| `state.readFile({ path: "/etc/shadow" })` | `EACCES` — host permissions still apply |
+| `readFile({ path: "/etc/shadow" })` | `EACCES` — host permissions still apply |
 | `sandbox.exists({ path: "/etc/passwd" })` | `false` — a separate filesystem, not a view of the host |
 
 The third row matters most: the host is the final authority, so every capability
@@ -177,14 +176,14 @@ trusting either row.
 | `codemode-mcp/src/content.ts` | 214 | A result's exports and logs, as content parts |
 | `codemode-sandbox/src/executor.ts` | 146 | Miniflare lifecycle, capability bridge, timeout |
 | `codemode-sandbox/src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
-| `codemode-sandbox/src/filesystems.ts` | 114 | `state` on the host disk, `sandbox` in memory, `/node_modules` |
+| `codemode-sandbox/src/filesystems.ts` | 113 | The filesystem, the scratch directory, and the declarations |
 | `codemode-sandbox/src/gateway/index.js` | 72 | The isolate's module map, and the Worker Loader call |
 | `codemode-sandbox/src/gateway/isolate/responses.js` | 68 | A fetched `Response`, tagged by what it was served as |
-| `codemode-sandbox/src/shell.ts` | 68 | `sh` as a provider, and the declarations for it |
 | `codemode-mcp/src/server.ts` | 67 | The `code` tool: description, schema, handler |
+| `codemode-sandbox/src/shell.ts` | 67 | `sh` as a provider, and the declarations for it |
+| `codemode-mcp/src/describe.ts` | 50 | The bootstrap the description carries |
 | `codemode-sandbox/src/codec.ts` | 44 | Bytes across the host bridge, which JSON alone loses |
 | `codemode-sandbox/src/gateway/generate.js` | 43 | The modules that cannot exist before the call does |
-| `codemode-mcp/src/describe.ts` | 43 | The bootstrap the description carries |
 | `codemode-sandbox/src/gateway/isolate/executor.js` | 35 | The isolate's entrypoint: calls, tags, captures logs |
 | `codemode-sandbox/src/codemode.ts` | 24 | The one import of Cloudflare's packages, past the shim |
 | `codemode-sandbox/src/index.ts` | 14 | What a front end may import |

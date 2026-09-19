@@ -5,10 +5,10 @@ Tooling that gives a coding agent a smaller, sharper surface to work through.
 ## The packages
 
 A single `code` tool. The agent writes an ES module instead of making a tool call per step; it
-runs in a sandboxed V8 isolate with no network and no process, reaching the host only through what
-it imports: `state` for the host filesystem, `codemode` for a shell. A third module, `sandbox`, is
-a filesystem of its own — scratch space the host never sees, and where every module's declarations
-are filed under `/node_modules` for the agent to read on demand.
+runs in a V8 isolate with no process and no filesystem of its own, reaching the machine only
+through what it imports: `virtual:fs` for the filesystem — the real one, the files a shell sees at
+the same paths — and `virtual:codemode` for a shell to run on it. Each module's declarations are a
+real file the agent reads on demand, beside a scratch directory of its own.
 
 | | |
 | --- | --- |
@@ -35,6 +35,7 @@ account, no network, entirely local.
 | [gotchas.md](docs/gotchas.md) | Hard-won facts, each verified by running it |
 | [setup.md](docs/setup.md) | Host wiring that lives outside this repo, and the single point of failure |
 | [roadmap.md](docs/roadmap.md) | What is next, with the work sized |
+| [resources.md](docs/resources.md) | Prior art and upstream, pinned to what runs |
 
 **Start with [setup.md](docs/setup.md)** if you are picking this up cold: most of
 what makes it work is Claude Code configuration, not code in this repo.
