@@ -45,10 +45,14 @@ test("strips a markdown fence", () => {
 	);
 });
 
-test("reports a syntax error with its position", () => {
+/*
+ * The position names a line of a module that exists only inside the call that sent it, so a
+ * caller counting to it is counting its own paste. The line itself costs one line to say.
+ */
+test("reports a syntax error with its position, and the line it is on", () => {
 	assert.equal(
 		fault("export default async function () {\n\tconst = 1;\n}"),
-		"the code is not valid JavaScript: Unexpected token (2:7)",
+		"the code is not valid JavaScript: Unexpected token (2:7)\n2 | \tconst = 1;",
 	);
 });
 

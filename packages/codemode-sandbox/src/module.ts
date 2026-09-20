@@ -224,13 +224,28 @@ function unfence(code: string): string {
 	return body.slice(body.indexOf("\n") + 1).trimEnd();
 }
 
+/* Enough of the line to find the mistake on it, for a module that writes one very long one. */
+const faultLimit = 200;
+
+/*
+ * Where acorn stopped, as the line it stopped on. Its message names a position — "(2:7)" —
+ * into a module that exists only inside the call that sent it, so the position on its own is
+ * a count the caller has to make against its own paste.
+ */
+function faulted(source: string, error: unknown): string {
+	const { line } = (error as { loc?: { line?: number } }).loc ?? {};
+	const text = line === undefined ? undefined : source.split("\n")[line - 1];
+
+	return text === undefined ? "" : `\n${line} | ${text.trimEnd().slice(0, faultLimit)}`;
+}
+
 function read(source: string): { program: Program } | { error: string } {
 	try {
 		return { program: parse(source, { ecmaVersion: "latest", sourceType: "module" }) };
 	} catch (error) {
 		const detail = error instanceof Error ? error.message : String(error);
 
-		return { error: `the code is not valid JavaScript: ${detail}` };
+		return { error: `the code is not valid JavaScript: ${detail}${faulted(source, error)}` };
 	}
 }
 
