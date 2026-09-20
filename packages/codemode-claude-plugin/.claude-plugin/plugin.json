@@ -1,4 +1,5 @@
 {
+	"$schema": "https://schemastore.org/claude-code-plugin-manifest.json",
 	"name": "codemode",
 	"version": "0.1.0",
 	"description": "The `code` tool: the MCP server that runs it, and the row it draws in the transcript.",
