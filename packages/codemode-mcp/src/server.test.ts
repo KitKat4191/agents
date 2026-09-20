@@ -81,36 +81,9 @@ test("offers arguments as optional, and asks for no summary", async () => {
 	const schema = tools[0]?.inputSchema as { required?: string[]; properties: Record<string, unknown> };
 
 	assert.deepEqual(schema.required, ["code"]);
-	assert.equal(typeof schema.properties.arguments, "object");
-	assert.equal(schema.properties.summary, undefined);
+	assert.deepEqual(Object.keys(schema.properties).toSorted(), ["arguments", "code"]);
 });
 
-test("offers showCode as optional, drawn unless a call passes false", async () => {
-	const { tools } = await client.listTools();
-	const schema = tools[0]?.inputSchema as {
-		properties: Record<string, { type: string; description: string }>;
-		required?: string[];
-	};
-
-	assert.deepEqual(schema.properties.showCode, {
-		type: "boolean",
-		description:
-			"Draw the module in the transcript, line by line, in place of the one escaped line a tool row shows. " +
-			"On by default; pass false to keep the one line.",
-	});
-	assert.deepEqual(schema.required, ["code"]);
-});
-
-test("runs a call that asks for the module to be shown", async () => {
-	const result = await client.callTool({
-		name: "code",
-		arguments: { code: "export default async function () { return 2 + 2; }", showCode: true },
-	});
-
-	assert.deepEqual(plain(result.content), [
-		{ type: "text", text: "4", _meta: { "codemode/encoding": "text" } },
-	]);
-});
 
 test("bootstraps from the declaration files instead of declaring the capabilities", async () => {
 	const { tools } = await client.listTools();

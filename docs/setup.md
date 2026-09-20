@@ -49,7 +49,7 @@ Settings edits and MCP server changes need a restart.
 
 ## The mod
 
-It draws the `code` tool's row for every call but one that passed `showCode: false`, and nothing
+It draws the `code` tool's row for every call, and nothing
 else, so the hooks half can fail without touching what the tool does — but the MCP server it
 declares is how the tool arrives at all, so a session without the plugin has no tool. Run
 `claude plugin validate` on it after touching `hooks/` — a hooks module

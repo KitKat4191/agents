@@ -15,13 +15,6 @@ const paramsSchema = {
 	code: z
 		.string()
 		.describe("An ES module. It answers with what it exports, or with what its default export returns."),
-	showCode: z
-		.boolean()
-		.optional()
-		.describe(
-			"Draw the module in the transcript, line by line, in place of the one escaped line a tool row shows. " +
-				"On by default; pass false to keep the one line.",
-		),
 };
 
 /*
