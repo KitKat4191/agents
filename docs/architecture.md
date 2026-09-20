@@ -148,9 +148,9 @@ hook's budget clock stops for a `$` call, so the completion costs the render not
 would cost the first paint everything, and a resize would ask again.
 
 The drawing is per call and on by default, and a `Button` at the foot of the row swaps it:
-`show raw` puts the result as the model read it in place of the highlighted pair, `show module`
-brings the pair back. The header is the row's own either way — the escaped argument is what a
-press is for getting away from, not back to. Every row draws its module, and what the person chose instead
+`show raw` hands the row back to the engine, which draws it as it draws any other tool's —
+escaped argument, stored output and all — with the control the only thing added to it, and
+`show module` takes it back. Every row draws its module, and what the person chose instead
 is kept per row in a bounded map — a `Client` would own that state properly, at the cost of an
 instance per drawn row and no images inside it (`gotchas.md`).
 

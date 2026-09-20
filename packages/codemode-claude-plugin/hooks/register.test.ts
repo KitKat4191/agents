@@ -114,7 +114,7 @@ describe("register", () => {
 	 * see, so the row withholds its own and has nothing left to show. Raw, it still drew the
 	 * mark a result is announced by, with no result under it.
 	 */
-	test("an errored row drawn raw shows its module and marks no result", async ($, on) => {
+	test("an errored row drawn raw is left to the engine entirely", async ($, on) => {
 		on("ui.render", () => ({ type: "Text", children: ["row"] }));
 
 		const errored = { tool_use_id: "errored-raw", isErrored: true, output: undefined };
@@ -124,7 +124,7 @@ describe("register", () => {
 
 		const tree = await $.ui.render(row(errored));
 
-		expect(lines(tree)).toEqual(["row", module]);
+		expect(lines(tree)).toEqual(["row"]);
 	});
 
 	test("a row whose input carries no code is left to the engine", async ($, on) => {

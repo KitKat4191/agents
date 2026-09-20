@@ -93,10 +93,9 @@ function drawsModule(call: Call): boolean {
  * @param on the engine's registrar
  */
 /*
- * What the engine is handed: its header and no output, whichever way the row is showing, so that
- * its row is one line in both and the row under it starts in the same place. Withholding the output is
- * also the only way to put anything above it. Omitted rather than blanked: `undefined` is not
- * plain data, and the rewrite is refused.
+ * What the engine is handed while the row draws its own: the header, and no output — which is
+ * the only way to put anything above it. Omitted rather than blanked: `undefined` is not plain
+ * data, and the rewrite is refused. A row handed back is handed back whole, this untouched.
  */
 function headed<Event extends { props: object }>(
 	event: Event,
@@ -180,8 +179,11 @@ function collapsed(on: On) {
 
 /*
  * The expanded transcript (ctrl+o, `--verbose`) draws each call as its own `ToolUse` row.
- * Here a props rewrite does reach the screen, so the escaped argument is cut to the line count
- * and the output withheld, and the module and what it answered are drawn underneath.
+ * Here a props rewrite does reach the screen, so the escaped argument is cut to the header's
+ * one line and the output withheld, and the module and what it answered are drawn underneath.
+ *
+ * A press hands the row back: the engine draws it as it draws any other tool's, escaped
+ * argument and stored output and all, and the control is the only thing added to it.
  */
 function expanded(on: On) {
 	on("ui.render", { component: "ToolUse", props: { tool } }, async ($, e, next) => {
@@ -195,22 +197,23 @@ function expanded(on: On) {
 		const id = call.tool_use_id ?? "";
 		const drawing = drawsModule(call);
 		const header = { tool: headline(phraseOf($, call), call, source), input: {} };
-		const drawn = await next(headed(e, header) as never);
+		const drawn = drawing ? await next(headed(e, header) as never) : await next(e);
 
 		return (
 			<Box flexDirection="column">
 				{drawn}
-				<Drawn
-					Box={Box}
-					Code={Code}
-					Image={"Image" in table ? table.Image : undefined}
-					Markdown={Markdown}
-					Text={Text}
-					call={call}
-					raw={!drawing}
-					source={source}
-					withResult={!call.isErrored}
-				/>
+				{drawing ? (
+					<Drawn
+						Box={Box}
+						Code={Code}
+						Image={"Image" in table ? table.Image : undefined}
+						Markdown={Markdown}
+						Text={Text}
+						call={call}
+						source={source}
+						withResult={!call.isErrored}
+					/>
+				) : undefined}
 				<Control
 					Button={Button}
 					drawing={drawing}

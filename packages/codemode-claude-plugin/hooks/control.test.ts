@@ -1,7 +1,7 @@
 import { describe, expect, test } from "claude-code/testing";
 
 import { pending } from "./summarise.ts";
-import { beneath, blocks, controls, lines, module, order, result, row } from "./testing.ts";
+import { beneath, blocks, controls, lines, module, order, result, row, tool } from "./testing.ts";
 
 /*
  * The row draws the module highlighted and its result as the parts it is made of. Raw is the
@@ -16,7 +16,7 @@ describe("the raw control", () => {
 		expect(controls(drawn).map((control) => control.label)).toEqual(["show raw"]);
 	});
 
-	test("a press swaps the module and the result for the raw text", async ($, on) => {
+	test("a press hands the row back to the engine, drawn as its own", async ($, on) => {
 		beneath(on);
 		on("model.complete", () => ({ value: "Reading a file" }));
 
@@ -31,12 +31,9 @@ describe("the raw control", () => {
 		await $.ui.press({ plugin: "codemode", key: "codemode:raw:swap-1" });
 		const raw = await $.ui.render(row({ tool_use_id: "swap-1" }));
 
-		/*
-		 * Nothing highlighted, and the header is the one the row wrote either way — the escaped
-		 * argument it replaced is what a press is for getting away from, not back to.
-		 */
+		/* Nothing of the row's own is left: the engine's row, and the control under it. */
 		expect(blocks(raw)).toEqual([]);
-		expect(lines(raw)).toEqual(["code · Reading a file", module, "  ⎿  ", result]);
+		expect(lines(raw)).toEqual([tool]);
 		expect(controls(raw).map((control) => control.label)).toEqual(["show module"]);
 	});
 
@@ -57,8 +54,8 @@ describe("the raw control", () => {
 });
 
 /*
- * The control sits at the foot of the row, under everything the row drew: the engine is handed
- * the header alone either way, so what comes between them is the module and what it answered.
+ * The control sits at the foot of the row, under everything above it: the module and what it
+ * answered when the row draws them, and the engine's own row when a press hands it back.
  */
 describe("where the control sits", () => {
 	test("comes last, under the module and the result", async ($, on) => {
@@ -69,7 +66,8 @@ describe("where the control sits", () => {
 		expect(order(drawn)).toEqual(["Box", "Text", "Box", "Code", "Box", "Text", "Box", "Code", "Button"]);
 	});
 
-	test("the engine is handed no output in either mode", async ($, on) => {
+	/* Withholding the output is what lets the row put its own above it; raw puts nothing. */
+	test("the engine is handed no output only while the row draws its own", async ($, on) => {
 		const handed: unknown[] = [];
 
 		on("ui.render", ($$, e) => {
@@ -78,10 +76,12 @@ describe("where the control sits", () => {
 			return { type: "Text", children: ["row"] };
 		});
 
-		await $.ui.render(row({ tool_use_id: "place-1" }));
-		await $.ui.press({ plugin: "codemode", key: "codemode:raw:place-1" });
-		await $.ui.render(row({ tool_use_id: "place-1" }));
+		const drawn = row({ tool_use_id: "place-1" });
 
-		expect(handed).toEqual([undefined, undefined]);
+		await $.ui.render(drawn);
+		await $.ui.press({ plugin: "codemode", key: "codemode:raw:place-1" });
+		await $.ui.render(drawn);
+
+		expect(handed).toEqual([undefined, drawn.props.output]);
 	});
 });

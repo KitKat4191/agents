@@ -212,33 +212,6 @@ export function errorOf(call: Call): string | undefined {
 	return first ? first.slice(0, errorLimit) : "failed";
 }
 
-/*
- * The module and the result as the model sent and read them: nothing highlighted, the parts
- * run together, labels and tags included. The header stays the row's own — the escaped
- * one-line argument is what a press is for getting away from, so the module is drawn here
- * instead, as the text it was written as.
- */
-function Plain({
-	Box,
-	Text,
-	parts,
-	source,
-}: Pick<Table, "Box" | "Text"> & { parts: Part[]; source?: string }) {
-	const text = parts.map((part) => part.text).join("");
-
-	return (
-		<Box flexDirection="column">
-			{source === undefined ? undefined : <Text>{source.slice(0, sourceLimit)}</Text>}
-			{text === "" ? undefined : (
-				<Box flexDirection="row">
-					<Text dimColor>{connector}</Text>
-					<Text>{text.slice(0, sourceLimit)}</Text>
-				</Box>
-			)}
-		</Box>
-	);
-}
-
 /* One call's module, and under the mark every tool's output carries, what it answered. */
 export function Drawn({
 	Box,
@@ -247,14 +220,10 @@ export function Drawn({
 	Markdown,
 	Text,
 	call,
-	raw,
 	source,
 	withResult,
-}: Table & { call: Call; raw?: boolean; source?: string; withResult: boolean }) {
+}: Table & { call: Call; source?: string; withResult: boolean }) {
 	const parts = withResult ? resultsOf(call) : [];
-
-	/* The mark announces a result; with none to announce, the module is drawn on its own. */
-	if (raw) return <Plain Box={Box} Text={Text} parts={parts} source={source} />;
 
 	/* A label is for whoever reads the parts as text; the row names each block itself. */
 	const results = parts.filter((part) => part.encoding !== "label" && (part.text || part.data));
