@@ -5,6 +5,12 @@ capabilities it edits through, and what the harness lets it see afterwards. Dist
 `issues.md`, which holds the open problems of the thing being built, and from `gotchas.md`, which
 records surprises already worked around. Every entry was verified by running it.
 
+Four of them — `planEdits`, the `replaceInFile` echo, `searchFiles`, `readFile` — are
+@cloudflare/shell's API rather than this repo's. They arrive through `stateToolsFromBackend`
+and are spread into the provider in `filesystems.ts` as `{ ...host, name: "fs" }`, which is the
+one seam where they could be overridden here, at the cost of declarations that no longer come
+from upstream's own.
+
 ## A failed call keeps the writes it already made, and reports none of them
 
 A module had rewritten nine files through `replaceInFile` when it hit a bad export. The call came
@@ -18,6 +24,12 @@ grep to find and a call to revert.
 A call that mutated the host should say what it mutated even when it fails. At the point of the
 throw the paths are known; a failure that lists them turns a silent double-apply into a decision.
 
+Half settled. The error path returned the error text and nothing else, dropping `outcome.logs`
+it already held — so a module that had said what it touched with `console.log` was silenced at
+exactly the moment that decides whether running it again is safe. It now answers with
+the error text and `outcome.logs` together, so a failing call can account for itself. What it
+did not print, still nothing lists for it.
+
 ## The sandbox runs JavaScript, and says so only by failing to parse
 
 A type annotation in a `code` module is a syntax error: *"the code is not valid JavaScript:
@@ -28,6 +40,23 @@ with no TypeScript support. The error names the token, never the rule.
 Now that those declarations are real `declare module` blocks a compiler resolves, the wrong signal
 is stronger, not weaker: the types are genuinely checkable, and the code they describe still may
 not carry one.
+
+The position it gives is into a file nobody has. `export { total: source.length }` — plausible
+enough to type, invalid JavaScript — came back as `Unexpected token (27:14)`, and the module it
+names exists only inside the call that sent it. Counting to line 27 of one's own paste is the only
+way to use that.
+
+Settled: the message carries the line it stopped on, under the position that names it.
+
+```
+the code is not valid JavaScript: Unexpected token (2:7)
+2 | 	const = 1;
+```
+
+The declarations were not quite what the entry above credits them with, either.
+`virtual-codemode.d.ts` wrote `declare const codemode` inside its own `declare module`, which is
+TS1038: a compiler resolves the block and then refuses it. Nothing had ever pointed a compiler
+at them, so it never surfaced. All four now pass `tsc --noEmit --strict`.
 
 ## A wrong assumption inside a module costs a whole round trip
 
@@ -86,6 +115,10 @@ the escaped double-quoted form, which is worse — YAML wraps a long token mid-t
 continuation, so a scratchpad path the agent had to copy into its next call arrived split across
 two lines as `…d48\` / `-1936978b9f31/…`. `lineWidth: 0` settles both forms.
 
+Settled: both options are passed now. A structured result's multi-line string arrives as a `|`
+literal block, line for line, where it used to arrive as a `>` folded one with a blank line
+inserted between every source line and anything past eighty columns rewrapped.
+
 ## `searchFiles` cannot exclude, and its context options are all-or-nothing
 
 Every glob broad enough to find the source is also broad enough to find `node_modules`, so each
@@ -110,12 +143,6 @@ I changed*. Reviewing an edit meant shelling out to `git diff`. For a capability
 built around editing a working tree, the one question every edit ends on is the one it cannot
 answer.
 
-## `$.fs` writes are not readable the instant the call returns
-
-A probe wrote its file and three checks in a row found nothing; the file was there later, with
-the right content. The write was never refused. Absence immediately after a call is not
-evidence — re-check before concluding anything about `$.fs`.
-
 ## Running anything is `sh` or nothing
 
 The tests, the typecheck, the linter and the plugin validator all need `codemode.sh`. That is fine
@@ -139,6 +166,47 @@ Flipping `showCode` to draw by default is verified by sixteen unit tests and by 
 actually drew a row; every call in that session still drew its module because it passed
 `showCode: true` explicitly. Correct, and unsatisfying.
 
+## Half the virtual modules have no declaration, and the globals have none at all
+
+The tool's description says every importable module has a declaration file in the declarations
+directory. The directory holds two: `virtual-fs.d.ts` and `virtual-codemode.d.ts`.
+`virtual:content` and `virtual:arguments` import cleanly and are written down nowhere — both are
+generated per call by `contentExports()` and `argumentsModule()` in
+`packages/codemode-sandbox/src/gateway/generate.js`, and nothing emits a `.d.ts` beside them.
+
+So tagging a result means guessing at a signature. That `image` takes `(value, options)` is one
+line of `generate.js`; what `options` accepts — `mimeType`, `alt`, `language` — appears only as
+the fields of `Envelope` in `packages/codemode-mcp/src/content.ts`. Both were readable because the
+session happened to be standing in this repo. Anywhere else the first tagged image is a guess.
+
+The globals are the larger half. The isolate is workerd, so `CompressionStream`,
+`DecompressionStream`, `Blob`, `Response`, `btoa` and `DataView` are all there — a PNG encoder
+built on them worked on the first run, and nothing had said they would. The declarations describe
+what a module imports and are silent on what it can reach without importing, which is the half
+that differs most from wherever the agent learned to write JavaScript.
+
+Half settled. Both modules are declared now, each registered where the thing it describes is
+decided: `virtual:content` in `executor.ts`, beside the tag list it exports, and
+`virtual:arguments` in `server.ts`, beside the four every call is given. The directory holds
+four files and the tool's description is true of all of them. The globals are still undeclared,
+and a call's own `arguments` still cannot be — they are not known until the call is made.
+
+## A module cannot import anything, including what it just wrote
+
+Each call is a fresh isolate. A value hung on `globalThis` in one call is absent from the next,
+id and all. The only specifiers that resolve are `virtual:*`; a path is looked up in the module
+graph and misses, so importing a file out of `scratch` answers `Error: No such module
+"tmp/…/helper.js"`, leading slash eaten on the way.
+
+Nothing built inside a call survives it. Drawing three pictures of this repo meant pasting the
+same eighty-line PNG encoder and 5×7 bitmap font verbatim into three consecutive calls — `scratch`
+held the pictures and could not hold the code that made them. The filesystem a module edits is not
+the module graph it runs in.
+
+On the sandbox's own terms the fix is small: it already writes the isolate's modules out as files
+and serves them under `virtual:`. A scratch module registered the same way needs no new concept,
+and makes a session's third call one that can use what the first two built.
+
 ## What one boolean cost
 
 Flipping that default is nine lines across `register.tsx`, `server.ts` and three docs. The session
@@ -161,5 +229,10 @@ That is what the method costs, and it caught the lint regression.
 The tool is pleasant when a call is a question with a small answer. It is expensive when a call is
 an *edit*, because three of its defaults — whole-file echoes, folded YAML, no partial reads — each
 multiply the size of an answer nobody asked for, and because a failed call can leave the tree
-changed while reporting nothing. Fixing the folding and the echo is an afternoon, and would take a
-real bite out of every session after it.
+changed while reporting nothing.
+
+The folding is settled, and a failed call now says what it printed on the way. The other two are
+upstream's, and both are a default rather than a missing feature: `replaceInFiles` already answers
+with a diff per file where the single-file call answers with the file, and `readFile` is the only
+reader in the set that takes no range. Overriding either is a few lines at the seam named at the
+top; what it costs is a declaration that no longer comes from upstream's own.
