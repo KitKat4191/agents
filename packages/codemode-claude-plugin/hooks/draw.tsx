@@ -104,6 +104,39 @@ function languageOf({ encoding, language, text }: Part): string | undefined {
  * renderer, tagged or serialised source as highlighted code, a picture where the surface can draw
  * one, and anything else as the prose a returned string is.
  */
+/*
+ * A hunk header promises how many lines each side holds, and `Code` refuses a diff whose headers
+ * do not count — costing the whole row, not just the block. A module's output is agent-written,
+ * so it is counted here first. A line prefix is all this reads; the nesting is the header's.
+ */
+const hunkHeader = /^@@ -\d+(?:,(?<before>\d+))? \+\d+(?:,(?<after>\d+))? @@/u;
+
+function tallies([head, ...body]: string[]): boolean {
+	const promised = hunkHeader.exec(head ?? "");
+	/* "\\ No newline at end of file" is a note about the line above, not a line of its own. */
+	const lines = body.filter((line) => !line.startsWith("\\"));
+
+	return (
+		promised !== null &&
+		lines.filter((line) => !line.startsWith("+")).length === Number(promised.groups?.before ?? 1) &&
+		lines.filter((line) => !line.startsWith("-")).length === Number(promised.groups?.after ?? 1)
+	);
+}
+
+/* The hunk a line belongs to is the last one opened. */
+const open = -1;
+
+function counts(source: string): boolean {
+	const hunks = source.split("\n").reduce<string[][]>((all, line) => {
+		if (hunkHeader.test(line)) all.push([line]);
+		else all.at(open)?.push(line);
+
+		return all;
+	}, []);
+
+	return hunks.length > 0 && hunks.every((hunk) => tallies(hunk));
+}
+
 function Body({ Code, Image, Markdown, Text, part }: Table & { part: Part }) {
 	const text = part.text.slice(0, sourceLimit);
 	const language = languageOf(part);
@@ -122,14 +155,14 @@ function Body({ Code, Image, Markdown, Text, part }: Table & { part: Part }) {
 	}
 
 	if (part.encoding === "diff") {
-		return <Code source={text} format="diff" />;
+		return counts(text) ? <Code source={text} format="diff" /> : <Text>{text}</Text>;
 	}
 
-	return language ? (
-		<Code source={text} language={language} />
-	) : (
-		<Markdown text={text} />
-	);
+	if (language) return <Code source={text} language={language} />;
+	/* The server said what it is: markup inside a text part is its content, not its form. */
+	if (part.encoding === "markdown") return <Markdown text={text} />;
+
+	return <Text>{text}</Text>;
 }
 
 
@@ -198,7 +231,7 @@ export function Drawn({
 	const results = parts.filter((part) => part.encoding !== "label" && (part.text || part.data));
 
 	return (
-		<Box flexDirection="column">
+		<Box flexDirection="column" gap={1}>
 			{source === undefined ? undefined : (
 				<Code source={source.slice(0, sourceLimit)} language="typescript" startLine={1} />
 			)}
@@ -206,7 +239,7 @@ export function Drawn({
 				<Box flexDirection="row">
 					<Text dimColor>{connector}</Text>
 					<Box flexDirection="column">
-						{part.name ? <Text dimColor>{part.name}</Text> : undefined}
+						{part.name ? <Text bold>{part.name}</Text> : undefined}
 						<Body
 							Box={Box}
 							Code={Code}

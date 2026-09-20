@@ -143,15 +143,31 @@ describe("a tagged result", () => {
 });
 
 describe("the result block", () => {
-	test("a returned string draws as markdown even when it reads as yaml", async ($, on) => {
+	/* The server said what it is. Text is text: markup in it is content, not instruction. */
+	test("a text part is drawn as text, markup and all", async ($, on) => {
 		beneath(on);
 
-		const text = "name: my-app\nversion: 1.0.0\n";
+		const text = "# heading\n\nprose\n";
 		const part = { type: "text", text, _meta: { "codemode/encoding": "text" } };
 		const tree = await $.ui.render(row({ output: [part] }));
 
-		expect(prose(tree)).toEqual([{ text }]);
+		expect(prose(tree)).toEqual([]);
+		expect(lines(tree)).toEqual(['{"summary":"Thinking…"}', "  ⎿  ", text]);
 		expect(blocks(tree)).toEqual([{ source: module, language: "typescript", startLine: 1 }]);
+	});
+
+	/*
+	 * A module's output is agent-written and may be malformed. `Code` refuses a diff whose hunk
+	 * headers do not count, and a refused tree costs the whole row — so it is checked first.
+	 */
+	test("a diff whose hunk header does not count is drawn as text", async ($, on) => {
+		beneath(on);
+
+		const patch = "@@ -1,3 +1,3 @@\n const a = 1;\n-const b = 2;\n+const b = 3;";
+		const tree = await $.ui.render(row({ output: [contentPart(patch, { "codemode/encoding": "diff" })] }));
+
+		expect(blocks(tree)).toEqual([{ source: module, language: "typescript", startLine: 1 }]);
+		expect(lines(tree)).toEqual(['{"summary":"Thinking…"}', "  ⎿  ", patch]);
 	});
 
 	test("a structured return arrives as yaml, so it draws as a code block", async ($, on) => {
