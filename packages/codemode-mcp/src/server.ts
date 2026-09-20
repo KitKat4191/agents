@@ -54,7 +54,9 @@ export async function codeServer(executor: Sandbox): Promise<McpServer> {
 				return { content: [{ type: "text" as const, text: `Error: ${outcome.error}` }], isError: true };
 			}
 
-			return { content: timed(parts(outcome.result, outcome.logs), outcome.timing) };
+			return {
+				content: timed(parts(outcome.result, outcome.logs, outcome.exports), outcome.timing),
+			};
 		},
 	);
 

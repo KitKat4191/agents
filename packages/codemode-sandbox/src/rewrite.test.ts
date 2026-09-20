@@ -13,7 +13,9 @@ after(async () => {
 async function answered(code: string) {
 	const outcome = await sandbox.execute(code, []);
 
-	return Object.fromEntries(Object.entries(outcome).filter(([key]) => key !== "timing"));
+	const carried = new Set(["timing", "exports"]);
+
+	return Object.fromEntries(Object.entries(outcome).filter(([key]) => !carried.has(key)));
 }
 
 /*

@@ -131,7 +131,7 @@ test("names an export declared above the first await in the answer", () => {
 			"}",
 			"",
 			"export default async function () { await Promise.resolve(1);",
-			"\treturn { early };",
+			'\treturn { "codemode/exports": { early } };',
 			"}",
 		].join("\n"),
 	);
@@ -231,7 +231,7 @@ test("answers with the named exports", () => {
 
 	assert.match(out, /export let host;/u);
 	assert.match(out, /export let length;/u);
-	assert.match(out, /\treturn \{ host, length \};/u);
+	assert.match(out, /\treturn \{ "codemode\/exports": \{ host, length \} \};/u);
 });
 
 test("unpacks a destructuring export into its names", () => {
@@ -245,7 +245,7 @@ test("unpacks a destructuring export into its names", () => {
 	assert.match(out, /export let description;/u);
 	assert.match(out, /export let version;/u);
 	assert.match(out, /\(\{ description, version \} = JSON\.parse\(await readFile\(\{ path: "\/p" \}\)\)\);/u);
-	assert.match(out, /\treturn \{ description, version \};/u);
+	assert.match(out, /\treturn \{ "codemode\/exports": \{ description, version \} \};/u);
 });
 
 test("answers with undefined when a module exports nothing", () => {

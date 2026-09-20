@@ -27,11 +27,20 @@ after(async () => {
 	await rm(scratch, { recursive: true, force: true });
 });
 
+/* The first part that is not a label: what the call answered, not the name on it. */
+function answer(content: unknown): string {
+	const parts = (Array.isArray(content) ? content : []) as {
+		text?: string;
+		_meta?: Record<string, unknown>;
+	}[];
+
+	return parts.find((part) => part._meta?.["codemode/encoding"] !== "label")?.text ?? "";
+}
+
 async function run(code: string) {
 	const outcome = await client.callTool({ name: "code", arguments: { code } });
-	const content = outcome.content as { text: string }[];
 
-	return { text: content[0]?.text ?? "", isError: outcome.isError === true };
+	return { text: answer(outcome.content), isError: outcome.isError === true };
 }
 
 const declarations = JSON.stringify(paths.declarations);

@@ -1,7 +1,7 @@
 import { Miniflare } from "miniflare";
 
 import { pack, unpack } from "./bytes.ts";
-import { prepare } from "./module.ts";
+import { exportsTag, prepare } from "./module.ts";
 
 const defaultTimeoutMs = 120_000;
 const backstopGraceMs = 30_000;
@@ -28,6 +28,8 @@ export interface ExecuteResult {
 	error?: string;
 	logs?: string[];
 	timing?: Timing;
+	/* True when `result` is the module's named exports rather than one value it returned. */
+	exports?: boolean;
 }
 
 type ToolFunctions = Record<string, (...args: unknown[]) => Promise<unknown>>;
@@ -41,6 +43,16 @@ interface Dispatch {
 	provider: string;
 	method: string;
 	args: unknown[];
+}
+
+/*
+ * The rewrite wraps named exports so the host can tell them from a value a default export
+ * returned. The wrapper is between those two and goes no further: a caller sees the exports.
+ */
+function unwrapped(result: unknown): { result?: unknown; exports?: boolean } {
+	if (typeof result !== "object" || result === null || !(exportsTag in result)) return {};
+
+	return { result: (result as Record<string, unknown>)[exportsTag], exports: true };
 }
 
 function errorText(error: unknown): string {
@@ -97,6 +109,7 @@ export class Sandbox {
 
 			return {
 				...answer,
+				...unwrapped(answer.result),
 				timing: { prepared: preparedMs, host: this.#hostMs, total: Date.now() - started },
 			};
 		} catch (error) {

@@ -15,6 +15,13 @@ const notFound = -1;
 /* Capability modules are served by the host, not read off a disk, and say so in their name. */
 const prefix = "virtual:";
 
+/*
+ * What a rewritten module wraps its named exports in. Without it the host cannot tell
+ * `export const a = 1` from a default export that returned `{ a: 1 }` — the same value arrives
+ * either way, and the two are read differently.
+ */
+export const exportsTag = "codemode/exports";
+
 /* The contract the isolate's entrypoint states for an untouched module, stated here too. */
 const defaultFault = "the default export must be a function";
 
@@ -169,7 +176,9 @@ function answerOf(moved: Moved): { answer: string; guard: string } {
 	const named = moved.exports.filter(Boolean);
 
 	if (moved.answer === undefined) {
-		return { answer: named.length > 0 ? `{ ${named.join(", ")} }` : "undefined", guard: "" };
+		const exported = `{ "${exportsTag}": { ${named.join(", ")} } }`;
+
+		return { answer: named.length > 0 ? exported : "undefined", guard: "" };
 	}
 
 	return {

@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { codeServer } from "./server.ts";
-import { plain } from "./timing.ts";
+import { plain } from "./reading.ts";
 
 const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
@@ -34,9 +34,8 @@ test("gives each tagged export its own part, naming the kind", async () => {
 		},
 	});
 
+	/* In the order the module exported them, each saying what it is. */
 	assert.deepEqual(plain(result.content), [
-		{ type: "text", text: "[exports — yaml, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
-		{ type: "text", text: "untagged: 42\n", _meta: { "codemode/encoding": "yaml" } },
 		{
 			type: "text",
 			text: "[before — code, typescript]\n",
@@ -51,11 +50,17 @@ test("gives each tagged export its own part, naming the kind", async () => {
 				"codemode/language": "typescript",
 			},
 		},
-		{ type: "text", text: "[patch — diff, 3 lines]\n", _meta: { "codemode/encoding": "label" } },
+		{ type: "text", text: "\n[patch — diff, 3 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",
 			text: "@@ -1 +1 @@\n-const a = 1;\n+const a = 2;",
 			_meta: { "codemode/encoding": "diff", "codemode/name": "patch" },
+		},
+		{ type: "text", text: "\n[untagged — text]\n", _meta: { "codemode/encoding": "label" } },
+		{
+			type: "text",
+			text: "42",
+			_meta: { "codemode/encoding": "text", "codemode/name": "untagged" },
 		},
 	]);
 });
@@ -116,10 +121,15 @@ test("still holds an untagged export to the response budget", async () => {
 				'export const filler = "x".repeat(50000);',
 		},
 	});
-	const [, remainder] = result.content as { text: string }[];
-
-	assert.equal((remainder?.text.length ?? 0) <= 24_000, true);
-	assert.match(remainder?.text ?? "", /--- TRUNCATED --- 50,000 chars/u);
+	/* oxlint-disable-next-line unicorn/no-unreadable-array-destructuring */
+	const [, , , remainder] = result.content as { text: string }[];
+	const text = remainder?.text ?? "";
+	/*
+	 * A string export is clipped the way a returned string always was: by the budget's own token
+	 * limit rather than a character count, and it says what the limit was and what it measured.
+	 */
+	assert.equal(text.length < 25_000, true);
+	assert.match(text, /Response was ~12,500 tokens \(limit: 6,000\)/u);
 });
 
 /* The protocol refuses a non-base64 image part and drops the whole result with it. */
@@ -148,7 +158,8 @@ test("leaves an untagged result exactly as it was", async () => {
 	});
 
 	assert.deepEqual(plain(result.content), [
-		{ type: "text", text: "answer: 42\n", _meta: { "codemode/encoding": "yaml" } },
+		{ type: "text", text: "[answer — text]\n", _meta: { "codemode/encoding": "label" } },
+		{ type: "text", text: "42", _meta: { "codemode/encoding": "text", "codemode/name": "answer" } },
 	]);
 });
 
@@ -177,12 +188,83 @@ test("returns what a module logged beside what it answered", async () => {
 	});
 
 	assert.deepEqual(plain(result.content), [
-		{ type: "text", text: "answer: 42\n", _meta: { "codemode/encoding": "yaml" } },
-		{ type: "text", text: "[console, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
+		{ type: "text", text: "[answer — text]\n", _meta: { "codemode/encoding": "label" } },
+		{ type: "text", text: "42", _meta: { "codemode/encoding": "text", "codemode/name": "answer" } },
+		{ type: "text", text: "\n[console, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",
 			text: "halfway\n[warn] careful",
 			_meta: { "codemode/encoding": "text" },
 		},
 	]);
+});
+
+/*
+ * Every export is handled on its own: what it is decides how it is encoded, and its name goes on
+ * it. Bundling them into one YAML object lost both — a string export came back folded, and a
+ * reader could not tell which value was which.
+ */
+test("gives every export its own part, named and saying what it is", async () => {
+	const result = await client.callTool({
+		name: "code",
+		arguments: {
+			code: [
+				"export const answer = 42;",
+				String.raw`export const notes = "line one\nline two\n";`,
+				"export const shape = { a: 1 };",
+			].join("\n"),
+		},
+	});
+
+	assert.deepEqual(plain(result.content), [
+		{ type: "text", text: "[answer — text]\n", _meta: { "codemode/encoding": "label" } },
+		{ type: "text", text: "42", _meta: { "codemode/encoding": "text", "codemode/name": "answer" } },
+		{ type: "text", text: "\n[notes — text, 3 lines]\n", _meta: { "codemode/encoding": "label" } },
+		{
+			type: "text",
+			text: "line one\nline two\n",
+			_meta: { "codemode/encoding": "text", "codemode/name": "notes" },
+		},
+		{ type: "text", text: "\n[shape — yaml, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
+		{ type: "text", text: "a: 1\n", _meta: { "codemode/encoding": "yaml", "codemode/name": "shape" } },
+	]);
+});
+
+/* A string export is the case bundling served worst: YAML folded it, and now nothing does. */
+test("returns a multi-line string export exactly as the module wrote it", async () => {
+	const written = "# notes\n\nfirst line\nsecond line that runs on a good deal further than eighty characters\n";
+	const result = await client.callTool({
+		name: "code",
+		arguments: { code: `export const page = ${JSON.stringify(written)};` },
+	});
+	const [, page] = plain(result.content) as { text: string }[];
+
+	assert.equal(page?.text, written);
+});
+
+/* A default export answered with one value; there is no name to put on it. */
+test("leaves a default export's value as one part, unnamed", async () => {
+	const result = await client.callTool({
+		name: "code",
+		arguments: { code: "export default async function () { return { a: 1 }; }" },
+	});
+
+	assert.deepEqual(plain(result.content), [
+		{ type: "text", text: "a: 1\n", _meta: { "codemode/encoding": "yaml" } },
+	]);
+});
+
+/*
+ * Parts are drawn apart and read together: a value that does not end in a newline welds itself
+ * to the label after it, and every export but the last is such a value.
+ */
+test("starts each label on a line of its own, so parts do not run together", async () => {
+	const result = await client.callTool({
+		name: "code",
+		arguments: { code: "export const a = 1;\nexport const b = 2;" },
+	});
+	const texts = (plain(result.content) as { text: string }[]).map((part) => part.text);
+
+	assert.deepEqual(texts, ["[a — text]\n", "1", "\n[b — text]\n", "2"]);
+	assert.equal(texts.join(""), "[a — text]\n1\n[b — text]\n2");
 });

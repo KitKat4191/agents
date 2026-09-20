@@ -12,6 +12,7 @@ import { after, test } from "node:test";
 import YAML from "yaml";
 
 import { codeServer } from "./server.ts";
+import { answer, named } from "./reading.ts";
 
 const here = import.meta.dirname;
 const sandbox = new Sandbox({ timeoutMs: 30_000, providers: [fsProvider()] });
@@ -35,8 +36,8 @@ after(async () => {
 
 async function run(code: string) {
 	const outcome = await client.callTool({ name: "code", arguments: { code } });
-	const content = outcome.content as { text: string }[];
-	return { text: content[0]?.text ?? "", isError: outcome.isError === true };
+
+	return { text: answer(outcome.content), content: outcome.content, isError: outcome.isError === true };
 }
 
 function quote(value: string) {
@@ -169,7 +170,7 @@ export default async function () {
 test("answers with its named exports", async () => {
 	const { text, isError } = await run("export const answer = 6 * 7;");
 	assert.equal(isError, false);
-	assert.equal(text, "answer: 42\n");
+	assert.equal(text, "42");
 });
 
 test("reaches the network only through the host, which answers every request", async () => {
@@ -187,18 +188,17 @@ test("reaches the network only through the host, which answers every request", a
 	const { port } = server.address() as { port: number };
 
 	try {
-		const { text, isError } = await run(
+		const { content, isError } = await run(
 			`const response = await fetch("http://127.0.0.1:${port}/through-the-host");
 
 export const status = response.status;
 export const seen = await response.json();`,
 		);
+		const exported = named(content);
 
 		assert.equal(isError, false);
-		assert.deepEqual(YAML.parse(text), {
-			status: 200,
-			seen: { path: "/through-the-host", method: "GET" },
-		});
+		assert.equal(exported.status, "200");
+		assert.deepEqual(YAML.parse(exported.seen ?? ""), { path: "/through-the-host", method: "GET" });
 	} finally {
 		server.close();
 	}
@@ -232,7 +232,7 @@ export const seen = await response.json();`,
 		);
 
 		assert.equal(isError, false);
-		assert.deepEqual(YAML.parse(text), { seen: { compressed: true, size: "small" } });
+		assert.deepEqual(YAML.parse(text), { compressed: true, size: "small" });
 	} finally {
 		server.close();
 	}

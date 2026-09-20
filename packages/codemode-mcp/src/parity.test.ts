@@ -20,10 +20,20 @@ after(async () => {
 	await sandbox.dispose();
 });
 
+/* The first part that is not a label: what the call answered, not the name on it. */
+function answer(content: unknown): string {
+	const parts = (Array.isArray(content) ? content : []) as {
+		text?: string;
+		_meta?: Record<string, unknown>;
+	}[];
+
+	return parts.find((part) => part._meta?.["codemode/encoding"] !== "label")?.text ?? "";
+}
+
 async function run(code: string) {
 	const outcome = await client.callTool({ name: "code", arguments: { code } });
 
-	return ((outcome.content as { text: string }[])[0]?.text ?? "").trim();
+	return answer(outcome.content).trim();
 }
 
 /*
@@ -32,7 +42,7 @@ async function run(code: string) {
  * it the hard way stopped trusting the file capabilities at all.
  */
 test("a file written through virtual:fs is at that path for the shell", async () => {
-	const answer = await run(`import { writeFile } from "virtual:fs";
+	const said = await run(`import { writeFile } from "virtual:fs";
 import { sh } from "virtual:codemode";
 import { scratch } from "virtual:arguments";
 
@@ -46,11 +56,11 @@ export default async function () {
 	return stdout;
 }`);
 
-	assert.equal(answer, "written by the filesystem");
+	assert.equal(said, "written by the filesystem");
 });
 
 test("a file written by the shell is at that path for virtual:fs", async () => {
-	const answer = await run(`import { readFile } from "virtual:fs";
+	const said = await run(`import { readFile } from "virtual:fs";
 import { sh } from "virtual:codemode";
 import { scratch } from "virtual:arguments";
 
@@ -62,7 +72,7 @@ export default async function () {
 	return readFile({ path });
 }`);
 
-	assert.equal(answer, "written by the shell");
+	assert.equal(said, "written by the shell");
 });
 
 test("scratch names a real directory the call can be told about", async () => {
@@ -81,7 +91,7 @@ test("the declarations are a real file, readable like any other", async () => {
 	assert.equal(onDisk.includes('declare module "virtual:fs" {'), true);
 	assert.equal(onDisk.includes("\texport const readFile: typeof fs.readFile;"), true);
 
-	const answer = await run(`import { sh } from "virtual:codemode";
+	const said = await run(`import { sh } from "virtual:codemode";
 
 export default async function () {
 	const { stdout } = await sh({ command: "head -1 ${join(paths.declarations, 'virtual-fs.d.ts')}" });
@@ -89,5 +99,5 @@ export default async function () {
 	return stdout;
 }`);
 
-	assert.equal(answer, onDisk.split("\n")[0]);
+	assert.equal(said, onDisk.split("\n")[0]);
 });

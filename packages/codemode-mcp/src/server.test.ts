@@ -7,7 +7,7 @@ import { after, test } from "node:test";
 import { STATE_TYPES as stateTypes } from "@cloudflare/shell";
 
 import { codeServer } from "./server.ts";
-import { plain } from "./timing.ts";
+import { plain } from "./reading.ts";
 
 const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
@@ -56,8 +56,8 @@ test("gives every call a cwd it did not ask for, and lets it be overridden", asy
 		},
 	});
 
-	assert.equal((given.content as { text: string }[])[0]?.text, `seen: ${process.cwd()}\n`);
-	assert.equal((overridden.content as { text: string }[])[0]?.text, "seen: /elsewhere\n");
+	assert.equal((given.content as { text: string }[])[1]?.text, process.cwd());
+	assert.equal((overridden.content as { text: string }[])[1]?.text, "/elsewhere");
 });
 
 test("serves a call's arguments as a module it imports", async () => {
@@ -70,7 +70,8 @@ test("serves a call's arguments as a module it imports", async () => {
 	});
 
 	assert.deepEqual(plain(result.content), [
-		{ type: "text", text: "doubled: 42\n", _meta: { "codemode/encoding": "yaml" } },
+		{ type: "text", text: "[doubled — text]\n", _meta: { "codemode/encoding": "label" } },
+		{ type: "text", text: "42", _meta: { "codemode/encoding": "text", "codemode/name": "doubled" } },
 	]);
 });
 

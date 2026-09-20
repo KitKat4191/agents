@@ -6,7 +6,7 @@ import { createServer } from "node:http";
 import { after, test } from "node:test";
 
 import { codeServer } from "./server.ts";
-import { plain } from "./timing.ts";
+import { plain } from "./reading.ts";
 
 const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
@@ -133,10 +133,11 @@ test("leaves text that only looks like a document alone", async () => {
 	});
 
 	assert.deepEqual(plain(result.content), [
+		{ type: "text", text: "[notes — text, 5 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{
 			type: "text",
-			text: "notes: |\n  # Heading\n\n  - one\n  const a = 1;\n",
-			_meta: { "codemode/encoding": "yaml" },
+			text: "# Heading\n\n- one\nconst a = 1;\n",
+			_meta: { "codemode/encoding": "text", "codemode/name": "notes" },
 		},
 	]);
 });

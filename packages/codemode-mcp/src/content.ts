@@ -1,4 +1,5 @@
 import { type Timing, truncateResponse, truncateResult } from "codemode-sandbox";
+
 import { Buffer } from "node:buffer";
 import YAML from "yaml";
 
@@ -117,16 +118,16 @@ function tagging(name: string | undefined, tagged: Envelope): Part[] {
  * as itself, a structure as YAML, and a string as the string — which is what keeps a .json file
  * read off disk exactly as it was written.
  */
-export function textPart(value: unknown): TextPart {
+export function textPart(value: unknown, within = budget): TextPart {
 	if (typeof value === "string") {
-		return { type: "text", text: truncateResponse(value, budget), _meta: { "codemode/encoding": "text" } };
+		return { type: "text", text: truncateResponse(value, within), _meta: { "codemode/encoding": "text" } };
 	}
 
 	if (typeof value !== "object" || value === null) {
 		return { type: "text", text: String(value), _meta: { "codemode/encoding": "text" } };
 	}
 
-	const shrunk = truncateResult(value, budget);
+	const shrunk = truncateResult(value, within);
 
 	return { type: "text", text: YAML.stringify(shrunk), _meta: { "codemode/encoding": "yaml" } };
 }
@@ -175,29 +176,42 @@ function envelopeOf(value: unknown): Envelope | undefined {
 }
 
 /*
- * A module says what it is returning by wrapping it (`virtual:content`), and each wrapped export
- * leaves as its own content part: an image as an image, the rest as text naming its kind. What it
- * did not wrap stays one part, as every result was before tagging existed.
+ * An export the module did not tag, encoded as what it is on its own: a string as the text it is,
+ * anything else as YAML. Bundling them into one object made every string YAML, which folded it.
  */
-function answered(value: unknown): Part[] {
+function plainly(value: unknown, within: { maxChars: number }): Envelope {
+	const encoded = textPart(value, within);
+
+	return {
+		"codemode/content": String(encoded._meta?.["codemode/encoding"] ?? "text"),
+		value: encoded.text,
+	};
+}
+
+/*
+ * Each export leaves as its own part, named and saying what it is: an image as an image, a diff
+ * as a diff, a string as its text, the rest as YAML. A default export answered with one value
+ * instead, and there is no name to put on that.
+ *
+ * The budget is spent across them in order, so a result as a whole still costs what it always did.
+ */
+function answered(value: unknown, exports: boolean): Part[] {
 	const only = envelopeOf(value);
 
 	if (only !== undefined) return tagging(undefined, only);
-	if (typeof value !== "object" || value === null || Array.isArray(value)) return [textPart(value)];
+	if (!exports || typeof value !== "object" || value === null) return [textPart(value)];
 
-	const entries = Object.entries(value).map(([name, entry]) => [name, entry, envelopeOf(entry)] as const);
-	const tagged = entries.filter((entry) => entry[2] !== undefined);
+	const exported = value as Record<string, unknown>;
 
-	if (tagged.length === 0) return [textPart(value)];
+	let remaining = budget.maxChars;
 
-	const rest = Object.fromEntries(entries.filter((entry) => entry[2] === undefined).map(([name, entry]) => [name, entry]));
-	const plain = Object.keys(rest).length > 0 ? textPart(rest) : undefined;
-	/* Beside tagged parts the untagged one is the only unannounced block, which reads as a gap. */
-	const remainder = plain
-		? [announce(`exports — ${plain._meta?.["codemode/encoding"]}${extent(plain.text ?? "")}`), plain]
-		: [];
+	return Object.entries(exported).flatMap(([name, entry]) => {
+		const envelope = envelopeOf(entry) ?? plainly(entry, { maxChars: remaining });
 
-	return [...remainder, ...tagged.flatMap(([name, , envelope]) => tagging(name, envelope as Envelope))];
+		remaining = Math.max(0, remaining - String(envelope.value).length);
+
+		return tagging(name, envelope);
+	});
 }
 
 /* What a call answered with, and after it whatever the module printed on the way. */
@@ -213,14 +227,27 @@ export function timed(content: Part[], timing: Timing | undefined): Part[] {
 	return [{ ...first, _meta: { ...first._meta, "codemode/timing": JSON.stringify(timing) } }, ...rest];
 }
 
-export function parts(value: unknown, logs: string[] = []): Part[] {
-	if (logs.length === 0) return answered(value);
+/*
+ * Parts are drawn apart and read together: one part's text runs into the next, so a value that
+ * does not end in a newline welds itself to the label after it — which every export but the last
+ * one does. Each label past the first starts a line; a value is left as the module wrote it.
+ */
+function separated(content: Part[]): Part[] {
+	return content.map((entry, index) =>
+		index > 0 && entry.type === "text" && entry._meta?.["codemode/encoding"] === "label"
+			? { ...entry, text: `\n${entry.text}` }
+			: entry,
+	);
+}
+
+export function parts(value: unknown, logs: string[] = [], exports = false): Part[] {
+	if (logs.length === 0) return separated(answered(value, exports));
 
 	const printed = logs.join("\n");
 
-	return [
-		...answered(value),
+	return separated([
+		...answered(value, exports),
 		announce(`console${extent(printed)}`),
 		{ type: "text", text: truncateResponse(printed, budget), _meta: { "codemode/encoding": "text" } },
-	];
+	]);
 }
