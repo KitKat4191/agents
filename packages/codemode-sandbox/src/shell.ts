@@ -3,7 +3,7 @@ import { promisify } from "node:util";
 
 import type { ResolvedProvider } from "./executor.ts";
 import { exportable } from "./exportable.ts";
-import { register } from "./filesystems.ts";
+import { banner, register } from "./filesystems.ts";
 
 const run = promisify(exec);
 
@@ -26,17 +26,12 @@ async function sh({ command, cwd }: { command: string; cwd?: string }): Promise<
 	}
 }
 
-/* The width @cloudflare/shell rules its own section banners to, so all three read as one set. */
-const bannerWidth = 77;
-
-const heading = "// ── codemode object ";
-
 const types = [
-	heading + "─".repeat(bannerWidth - heading.length),
+	banner("codemode"),
 	"",
 	"// Every method takes a single object argument, e.g. codemode.sh({ command }).",
 	"",
-	"declare const codemode: {",
+	"const codemode: {",
 	"  /** Run a shell command on the host and return its stdout, stderr and exit code. */",
 	"  sh(args: {",
 	"    /** Command line, interpreted by sh. */",

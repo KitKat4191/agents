@@ -54,6 +54,16 @@ function declaredAs(types: string, name: string): string {
 		.join("\n");
 }
 
+/* The width @cloudflare/shell rules its own section banners to, so every set reads as one. */
+const bannerWidth = 77;
+
+/* The banner a declared object opens with, for a module that writes its own declarations. */
+export function banner(name: string): string {
+	const heading = `// ── ${name} object `;
+
+	return heading + "─".repeat(bannerWidth - heading.length);
+}
+
 /*
  * What a module's declaration file says. It is a real module declaration, so the names it exports
  * are the names the module exports: both lists are `methods`, which is also what the isolate's own

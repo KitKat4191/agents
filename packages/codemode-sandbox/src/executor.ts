@@ -1,6 +1,7 @@
 import { Miniflare } from "miniflare";
 
 import { pack, unpack } from "./bytes.ts";
+import { banner, register } from "./filesystems.ts";
 import { exportsTag, prepare } from "./module.ts";
 
 const defaultTimeoutMs = 120_000;
@@ -9,6 +10,34 @@ const compatibilityDate = "2026-01-01";
 
 /* What `virtual:content` exports: each wraps a value so the front end knows how to draw it. */
 const contentTags = ["code", "diff", "markdown", "text", "image"];
+
+register({
+	name: "virtual:content",
+	namespace: "content",
+	methods: contentTags,
+	types: [
+		banner("content"),
+		"",
+		"// Each tag marks a value as what it is, so a front end draws it as that rather than guessing.",
+		"",
+		"const content: {",
+		"  /** Source, highlighted as `language` — TypeScript unless another is named. */",
+		"  code(value: string, options?: { language?: string }): unknown;",
+		"  /** A unified diff, drawn through the diff renderer. */",
+		"  diff(value: string): unknown;",
+		"  /** Markdown, drawn as prose rather than as the markup it is written in. */",
+		"  markdown(value: string): unknown;",
+		"  /** Text, drawn as the module wrote it. */",
+		"  text(value: string): unknown;",
+		"  /**",
+		"   * Base64 image data, drawn as a picture where the surface can draw one. Data that is",
+		"   * not base64 leaves as the text saying so, rather than taking the result with it.",
+		"   */",
+		"  image(value: string, options?: { mimeType?: string; alt?: string }): unknown;",
+		"};",
+		"",
+	].join("\n"),
+});
 
 /*
  * Where a call's time went. Only the host can tell these apart: it parses the module, waits on

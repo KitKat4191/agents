@@ -1,5 +1,5 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { type Sandbox, paths, provision, shellProvider } from "codemode-sandbox";
+import { type Sandbox, banner, paths, provision, register, shellProvider } from "codemode-sandbox";
 import { homedir } from "node:os";
 
 import { z } from "zod";
@@ -31,6 +31,31 @@ const paramsSchema = {
 function defaults(): Record<string, unknown> {
 	return { cwd: process.cwd(), home: homedir(), platform: process.platform, scratch: paths.scratch };
 }
+
+/* The four are always there; a call's own arguments are not known until it makes one. */
+register({
+	name: "virtual:arguments",
+	namespace: "args",
+	methods: Object.keys(defaults()),
+	types: [
+		banner("arguments"),
+		"",
+		"// What every call is given. A call's own `arguments` arrive beside these, under their",
+		"// own names, and override one of the same name.",
+		"",
+		"const args: {",
+		"  /** The directory the server runs in. */",
+		"  cwd: string;",
+		"  /** The home directory of the user the server runs as. */",
+		"  home: string;",
+		'  /** What `process.platform` reports: "linux", "darwin", "win32", … */',
+		"  platform: string;",
+		"  /** A directory of your own. Keep intermediate results here rather than in an answer. */",
+		"  scratch: string;",
+		"};",
+		"",
+	].join("\n"),
+});
 
 export async function codeServer(executor: Sandbox): Promise<McpServer> {
 	const server = new McpServer({ name: "codemode", version: "1.0.0" });

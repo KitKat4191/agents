@@ -52,7 +52,12 @@ export default async function () {
 	return (await readdir({ path: ${declarations} })).sort();
 }`);
 
-	assert.deepEqual(YAML.parse(text), ["virtual-codemode.d.ts", "virtual-fs.d.ts"]);
+	assert.deepEqual(YAML.parse(text), [
+		"virtual-arguments.d.ts",
+		"virtual-codemode.d.ts",
+		"virtual-content.d.ts",
+		"virtual-fs.d.ts",
+	]);
 });
 
 /* The declarations are the module's own: every name it exports is declared, and nothing else. */
