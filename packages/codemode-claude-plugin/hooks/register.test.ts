@@ -8,14 +8,15 @@ describe("register", () => {
 
 		const drawn = await $.ui.render(row({}));
 
-		expect(lines(drawn)).toEqual(['{"summary":"Thinking…"}', "  ⎿  "]);
+		expect(lines(drawn)).toEqual(["code · Thinking…", "  ⎿  "]);
 		expect(blocks(drawn)).toEqual([
 			{ source: module, language: "typescript", startLine: 1 },
 			{ source: result, language: "yaml" },
 		]);
 	});
 
-	test("the row is handed a plain name, not the seated tool id", async ($, on) => {
+	/* `tool` is the one prop the engine prints as given, so the whole line lives there. */
+	test("the header is the row's own line, under a plain name", async ($, on) => {
 		on("ui.render", ($$, e) => ({
 			type: "Text",
 			children: [String((e.props as { tool: unknown }).tool)],
@@ -23,7 +24,7 @@ describe("register", () => {
 
 		const tree = await $.ui.render(row({}));
 
-		expect(lines(tree)).toEqual(["code", "  ⎿  "]);
+		expect(lines(tree)).toEqual(["code · Thinking…", "  ⎿  "]);
 	});
 
 	test("the engine is handed no output, so it draws the header alone", async ($, on) => {
@@ -40,6 +41,40 @@ describe("register", () => {
 		expect(handed).toBe(undefined);
 	});
 
+	/*
+	 * `ToolUse.isErrored` is the one error flag a props rewrite can change — `ToolResult` and
+	 * `CommandOutput` both declare theirs read-only. The header rewrote it to false for every row,
+	 * so a call that failed was handed to the engine as one that worked.
+	 */
+	test("an errored row is still handed to the engine as errored", async ($, on) => {
+		let handed: unknown = "unset";
+
+		on("ui.render", ($$, e) => {
+			handed = (e.props as { isErrored?: unknown }).isErrored;
+
+			return { type: "Text", children: ["row"] };
+		});
+
+		await $.ui.render(row({ isErrored: true, output: undefined }));
+
+		expect(handed).toBe(true);
+	});
+
+	/* Carried, not inverted: a row that worked is handed no error of its own. */
+	test("a row that worked is handed to the engine unmarked", async ($, on) => {
+		let handed: unknown = "unset";
+
+		on("ui.render", ($$, e) => {
+			handed = (e.props as { isErrored?: unknown }).isErrored;
+
+			return { type: "Text", children: ["row"] };
+		});
+
+		await $.ui.render(row({}));
+
+		expect(handed).toBe(false);
+	});
+
 	test("a long module is drawn whole, never cut", async ($, on) => {
 		beneath(on);
 
@@ -47,7 +82,7 @@ describe("register", () => {
 		const drawn = await $.ui.render(row({ input: { code: long.join("\n") } }));
 
 		expect(blocks(drawn)[0]?.source).toBe(long.join("\n"));
-		expect(lines(drawn)).toEqual(['{"summary":"Thinking…"}', "  ⎿  "]);
+		expect(lines(drawn)).toEqual(["code · Thinking…", "  ⎿  "]);
 	});
 
 	test("a call still running draws the module with no result block", async ($, on) => {
@@ -56,7 +91,7 @@ describe("register", () => {
 		const drawn = await $.ui.render(row({ isRunning: true, output: undefined }));
 
 		expect(blocks(drawn)).toEqual([{ source: module, language: "typescript", startLine: 1 }]);
-		expect(lines(drawn)).toEqual(['{"summary":"Thinking…"}']);
+		expect(lines(drawn)).toEqual(["code · Thinking…"]);
 	});
 
 	/*
@@ -74,18 +109,22 @@ describe("register", () => {
 		expect(prose(tree)).toEqual([]);
 	});
 
-	test("showCode still says whether the module is drawn", async ($, on) => {
-		beneath(on);
+	/*
+	 * A failed call's text is the engine's own, drawn under the header from state no hook can
+	 * see, so the row withholds its own and has nothing left to show. Raw, it still drew the
+	 * mark a result is announced by, with no result under it.
+	 */
+	test("an errored row drawn raw marks no result of its own", async ($, on) => {
+		on("ui.render", () => ({ type: "Text", children: ["row"] }));
 
-		const asked = await $.ui.render(row({ input: { code: module, showCode: true } }));
-		const refused = await $.ui.render(row({ input: { code: module, showCode: false } }));
+		const errored = { tool_use_id: "errored-raw", isErrored: true, output: undefined };
 
-		expect(blocks(asked)).toEqual([
-			{ source: module, language: "typescript", startLine: 1 },
-			{ source: result, language: "yaml" },
-		]);
-		/* Refused is the raw pair, and nothing in it is highlighted. */
-		expect(blocks(refused)).toEqual([]);
+		await $.ui.render(row(errored));
+		await $.ui.press({ plugin: "codemode", key: "codemode:raw:errored-raw" });
+
+		const tree = await $.ui.render(row(errored));
+
+		expect(lines(tree)).toEqual(["row"]);
 	});
 
 	test("a row whose input carries no code is left to the engine", async ($, on) => {
@@ -113,7 +152,7 @@ describe("a tagged result", () => {
 			source: "const a = 1;",
 			language: "python",
 		});
-		expect(lines(tree)).toEqual(['{"summary":"Thinking…"}', "  ⎿  ", "before"]);
+		expect(lines(tree)).toEqual(["code · Thinking…", "  ⎿  ", "before"]);
 	});
 
 	test("a tagged diff draws through the engine's diff renderer", async ($, on) => {
@@ -152,7 +191,7 @@ describe("the result block", () => {
 		const tree = await $.ui.render(row({ output: [part] }));
 
 		expect(prose(tree)).toEqual([]);
-		expect(lines(tree)).toEqual(['{"summary":"Thinking…"}', "  ⎿  ", text]);
+		expect(lines(tree)).toEqual(["code · Thinking…", "  ⎿  ", text]);
 		expect(blocks(tree)).toEqual([{ source: module, language: "typescript", startLine: 1 }]);
 	});
 
@@ -167,7 +206,7 @@ describe("the result block", () => {
 		const tree = await $.ui.render(row({ output: [contentPart(patch, { "codemode/encoding": "diff" })] }));
 
 		expect(blocks(tree)).toEqual([{ source: module, language: "typescript", startLine: 1 }]);
-		expect(lines(tree)).toEqual(['{"summary":"Thinking…"}', "  ⎿  ", patch]);
+		expect(lines(tree)).toEqual(["code · Thinking…", "  ⎿  ", patch]);
 	});
 
 	test("a structured return arrives as yaml, so it draws as a code block", async ($, on) => {

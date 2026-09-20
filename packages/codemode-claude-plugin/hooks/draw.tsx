@@ -196,9 +196,25 @@ export function costOf(call: Call): string | undefined {
 	return `${elapsed(total)} · ${count(Math.round(characters / perToken))}`;
 }
 
+/* Enough of a failure to recognise it, where a group gives it the end of one line. */
+const errorLimit = 80;
+
 /*
- * Raw on both halves: the escaped input the engine drew above, and here the parts run together
- * exactly as the model reads them — labels, tags and all, and nothing highlighted.
+ * Why a call failed, in the room a collapsed group has for it: the first line of the text the
+ * engine drew under the header, which is where a failure names itself. One that names nothing
+ * still says that it failed, so a row never goes unmarked.
+ */
+export function errorOf(call: Call): string | undefined {
+	if (!call.isErrored) return undefined;
+
+	const [first] = (resultsOf(call)[0]?.text ?? "").trim().split("\n");
+
+	return first ? first.slice(0, errorLimit) : "failed";
+}
+
+/*
+ * The result as the model reads it: the parts run together, labels, tags and all, and nothing
+ * highlighted. The header stays the one the row wrote, which is what a press is for.
  */
 function Plain({ Box, Text, parts }: Pick<Table, "Box" | "Text"> & { parts: Part[] }) {
 	const text = parts.map((part) => part.text).join("");
@@ -225,7 +241,8 @@ export function Drawn({
 }: Table & { call: Call; raw?: boolean; source?: string; withResult: boolean }) {
 	const parts = withResult ? resultsOf(call) : [];
 
-	if (raw) return <Plain Box={Box} Text={Text} parts={parts} />;
+	/* The mark announces a result. With none to announce there is nothing to mark. */
+	if (raw) return parts.length === 0 ? undefined : <Plain Box={Box} Text={Text} parts={parts} />;
 
 	/* A label is for whoever reads the parts as text; the row names each block itself. */
 	const results = parts.filter((part) => part.encoding !== "label" && (part.text || part.data));

@@ -71,11 +71,14 @@ export function controls(tree: unknown): Record<string, unknown>[] {
 	return elementsOf(tree, "Button");
 }
 
-/* The engine's own row, so a test can tell where the hook put it. */
+/*
+ * The engine's own row, so a test can tell where the hook put it — and what it says, which is
+ * `tool` alone: the engine prints that as given, and draws `input` as `key: value` after it.
+ */
 export function beneath(on: On) {
 	on("ui.render", ($, e) => ({
 		type: "Text",
-		children: [JSON.stringify((e.props as { input: unknown; output?: unknown }).input)],
+		children: [String((e.props as { tool: unknown }).tool)],
 	}));
 }
 

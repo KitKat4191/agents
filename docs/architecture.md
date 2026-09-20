@@ -115,6 +115,11 @@ own `ToolUse` row. A rewrite of `ToolGroup.calls` is **ignored**, silently: `isE
 type's own words, "the one prop of the three a rewrite changes on the screen". So the group's hook
 adds each call's phrase under the engine's own line, and the row's hook does everything else.
 
+The header is `tool`, which the engine prints as given — `code · Reading a file · 2ms · 2k
+tokens` — and `input` is emptied. `input` is drawn an entry at a time as `key: value`, so a
+label put there arrives with its key in front of it (`code(summary: "…")`); no key is special,
+`summary` included.
+
 `gotchas.md` records an exhaustive search for a way to make a `code` call readable in the
 transcript, ending in "the escaped one-line argument is irreducible". It was irreducible because
 everything that could change it ran after the row had been built from the model's input. A render
@@ -142,9 +147,10 @@ the module: asked for once per call, detached, with the row drawing `Thinking…
 hook's budget clock stops for a `$` call, so the completion costs the render nothing; waiting on it
 would cost the first paint everything, and a resize would ask again.
 
-The drawing is per call and on by default, and a `Button` in the row swaps it: `show raw` hands
-back the engine's escaped line and the result as the model read it, `show module` brings the
-highlighted module back. `showCode` is only the default the model sets, and what the person chose
+The drawing is per call and on by default, and a `Button` at the foot of the row swaps it:
+`show raw` puts the result as the model read it in place of the highlighted pair, `show module`
+brings the pair back. The header is the row's own either way — the escaped argument is what a
+press is for getting away from, not back to. Every row draws its module, and what the person chose instead
 is kept per row in a bounded map — a `Client` would own that state properly, at the cost of an
 instance per drawn row and no images inside it (`gotchas.md`).
 

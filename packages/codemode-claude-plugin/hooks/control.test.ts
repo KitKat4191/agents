@@ -1,6 +1,7 @@
 import { describe, expect, test } from "claude-code/testing";
 
-import { beneath, blocks, controls, lines, module, result, row } from "./testing.ts";
+import { pending } from "./summarise.ts";
+import { beneath, blocks, controls, lines, module, order, result, row } from "./testing.ts";
 
 /*
  * The row draws the module highlighted and its result as the parts it is made of. Raw is the
@@ -15,8 +16,9 @@ describe("the raw control", () => {
 		expect(controls(drawn).map((control) => control.label)).toEqual(["show raw"]);
 	});
 
-	test("a press swaps both halves for the raw ones", async ($, on) => {
+	test("a press swaps the module and the result for the raw text", async ($, on) => {
 		beneath(on);
+		on("model.complete", () => ({ value: "Reading a file" }));
 
 		const first = await $.ui.render(row({ tool_use_id: "swap-1" }));
 
@@ -25,12 +27,16 @@ describe("the raw control", () => {
 			{ source: result, language: "yaml" },
 		]);
 
+		await pending();
 		await $.ui.press({ plugin: "codemode", key: "codemode:raw:swap-1" });
 		const raw = await $.ui.render(row({ tool_use_id: "swap-1" }));
 
-		/* Nothing highlighted: the module is the engine's escaped line, the result its own text. */
+		/*
+		 * Nothing highlighted, and the header is the one the row wrote either way — the escaped
+		 * argument it replaced is what a press is for getting away from, not back to.
+		 */
 		expect(blocks(raw)).toEqual([]);
-		expect(lines(raw)).toEqual([JSON.stringify({ code: module }), "  ⎿  ", result]);
+		expect(lines(raw)).toEqual(["code · Reading a file", "  ⎿  ", result]);
 		expect(controls(raw).map((control) => control.label)).toEqual(["show module"]);
 	});
 
@@ -48,23 +54,21 @@ describe("the raw control", () => {
 		expect(blocks(again).length).toBe(2);
 	});
 
-	test("a call the model opted out of still carries the control", async ($, on) => {
-		beneath(on);
-
-		const input = { code: module, showCode: false };
-		const drawn = await $.ui.render(row({ tool_use_id: "opted-1", input }));
-
-		expect(blocks(drawn)).toEqual([]);
-		expect(controls(drawn).map((control) => control.label)).toEqual(["show module"]);
-	});
-
 });
 
 /*
- * The control sits under the header, and stays there: the engine is handed the header alone
- * either way, so its row is one line in both and the rest is drawn beneath by this one.
+ * The control sits at the foot of the row, under everything the row drew: the engine is handed
+ * the header alone either way, so what comes between them is the module and what it answered.
  */
 describe("where the control sits", () => {
+	test("comes last, under the module and the result", async ($, on) => {
+		beneath(on);
+
+		const drawn = await $.ui.render(row({ tool_use_id: "place-2" }));
+
+		expect(order(drawn)).toEqual(["Box", "Text", "Box", "Code", "Box", "Text", "Box", "Code", "Button"]);
+	});
+
 	test("the engine is handed no output in either mode", async ($, on) => {
 		const handed: unknown[] = [];
 
