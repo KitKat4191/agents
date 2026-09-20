@@ -278,6 +278,37 @@ test("returns a multi-line string export exactly as the module wrote it", async 
 	assert.equal(page?.text, written);
 });
 
+/*
+ * A value that is genuinely structured leaves as YAML, and YAML's default line width folds it:
+ * a multi-line string comes back reflowed with a blank line between every source line, and a
+ * long one wrapped mid-token. Both are settled by how it is written, not by what is written.
+ */
+test("writes a structured result's strings as they stand, folding neither", async () => {
+	const notes =
+		"first line\nsecond line that runs on a good deal further than eighty characters and then some more\n";
+	const path =
+		"/tmp/claude-1000/-home-aries-agents/0a84e740-f529-4c20-8570-155e22dd07b1/scratchpad/notes.txt";
+	const result = await client.callTool({
+		name: "code",
+		arguments: {
+			code: `export const shape = { notes: ${JSON.stringify(notes)}, path: ${JSON.stringify(path)} };`,
+		},
+	});
+
+	assert.deepEqual(plain(result.content), [
+		{ type: "text", text: "[shape — yaml, 5 lines]\n", _meta: { "codemode/encoding": "label" } },
+		{
+			type: "text",
+			text:
+				"notes: |\n" +
+				"  first line\n" +
+				"  second line that runs on a good deal further than eighty characters and then some more\n" +
+				`path: ${path}\n`,
+			_meta: { "codemode/encoding": "yaml", "codemode/name": "shape" },
+		},
+	]);
+});
+
 /* A default export answered with one value; there is no name to put on it. */
 test("leaves a default export's value as one part, unnamed", async () => {
 	const result = await client.callTool({

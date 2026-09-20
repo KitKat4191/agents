@@ -129,7 +129,11 @@ export function textPart(value: unknown, within = budget): TextPart {
 
 	const shrunk = truncateResult(value, within);
 
-	return { type: "text", text: YAML.stringify(shrunk), _meta: { "codemode/encoding": "yaml" } };
+	return {
+		type: "text",
+		text: YAML.stringify(shrunk, { lineWidth: 0, blockQuote: "literal" }),
+		_meta: { "codemode/encoding": "yaml" },
+	};
 }
 
 /* PNG, JPEG and GIF, known by the bytes they open with rather than by any name given them. */
