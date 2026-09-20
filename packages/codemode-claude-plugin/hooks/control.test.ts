@@ -36,7 +36,7 @@ describe("the raw control", () => {
 		 * argument it replaced is what a press is for getting away from, not back to.
 		 */
 		expect(blocks(raw)).toEqual([]);
-		expect(lines(raw)).toEqual(["code · Reading a file", "  ⎿  ", result]);
+		expect(lines(raw)).toEqual(["code · Reading a file", module, "  ⎿  ", result]);
 		expect(controls(raw).map((control) => control.label)).toEqual(["show module"]);
 	});
 

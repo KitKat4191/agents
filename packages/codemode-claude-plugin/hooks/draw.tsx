@@ -213,16 +213,28 @@ export function errorOf(call: Call): string | undefined {
 }
 
 /*
- * The result as the model reads it: the parts run together, labels, tags and all, and nothing
- * highlighted. The header stays the one the row wrote, which is what a press is for.
+ * The module and the result as the model sent and read them: nothing highlighted, the parts
+ * run together, labels and tags included. The header stays the row's own — the escaped
+ * one-line argument is what a press is for getting away from, so the module is drawn here
+ * instead, as the text it was written as.
  */
-function Plain({ Box, Text, parts }: Pick<Table, "Box" | "Text"> & { parts: Part[] }) {
+function Plain({
+	Box,
+	Text,
+	parts,
+	source,
+}: Pick<Table, "Box" | "Text"> & { parts: Part[]; source?: string }) {
 	const text = parts.map((part) => part.text).join("");
 
 	return (
-		<Box flexDirection="row">
-			<Text dimColor>{connector}</Text>
-			<Text>{text.slice(0, sourceLimit)}</Text>
+		<Box flexDirection="column">
+			{source === undefined ? undefined : <Text>{source.slice(0, sourceLimit)}</Text>}
+			{text === "" ? undefined : (
+				<Box flexDirection="row">
+					<Text dimColor>{connector}</Text>
+					<Text>{text.slice(0, sourceLimit)}</Text>
+				</Box>
+			)}
 		</Box>
 	);
 }
@@ -241,8 +253,8 @@ export function Drawn({
 }: Table & { call: Call; raw?: boolean; source?: string; withResult: boolean }) {
 	const parts = withResult ? resultsOf(call) : [];
 
-	/* The mark announces a result. With none to announce there is nothing to mark. */
-	if (raw) return parts.length === 0 ? undefined : <Plain Box={Box} Text={Text} parts={parts} />;
+	/* The mark announces a result; with none to announce, the module is drawn on its own. */
+	if (raw) return <Plain Box={Box} Text={Text} parts={parts} source={source} />;
 
 	/* A label is for whoever reads the parts as text; the row names each block itself. */
 	const results = parts.filter((part) => part.encoding !== "label" && (part.text || part.data));

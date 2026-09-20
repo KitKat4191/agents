@@ -208,7 +208,7 @@ function expanded(on: On) {
 					Text={Text}
 					call={call}
 					raw={!drawing}
-					source={drawing ? source : undefined}
+					source={source}
 					withResult={!call.isErrored}
 				/>
 				<Control
