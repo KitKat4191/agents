@@ -48,6 +48,60 @@ could not be read from the file header"*.
 Neither was chased to a cause. What is recorded is that the symptom is gone, so the next reader
 does not spend an afternoon on it.
 
+## A render hook may call the model, and the call costs it no budget
+
+`$.model.complete({ model: "haiku", prompt, system, maxTokens })` is available inside a
+`ui.render` hook — `$.model` reads as `never` only in an `engine.create` hook
+(`NoEngineInterface`). And the budget a hook runs under stops for it, verbatim from the types:
+
+> Each bounds the hook's OWN time: the clock stops while a `next(e)` call or any `$` call of the
+> hook's is in flight (a `$.clock` wait excepted), so a slow chain beneath or a minute-long
+> `$.model.complete` costs it nothing.
+
+What it must not do is *await* the call: `ui.render` is cached per (props, viewport width), so a
+terminal resize would re-run every completion, and the first paint would wait on all of them. The
+request goes out detached and the row is repainted when it lands.
+
+## A hook on a `$` call returns `{ value }`, not the value
+
+`on("model.complete", () => "text")` is refused — *"returned something that is not a result
+object"*. The result of a call on `$` as its hooks see it is `ValueOrDeny`: `{ value }` or
+`{ deny }`. The result *type* (`OpValueOf["model.complete"]` is `string`) is what goes inside
+`value`, which is what makes the mistake easy.
+
+## A `Button` in a transcript row is pressable, and a click is enough
+
+`Button` is in the terminal element table and works in a `ToolUse` row drawn by a render hook:
+*"a click, a `hotkey`, the chord for its `action`, or Enter under the focus raises `ui.press`"*.
+A `hotkey` only works where the site honours one (the `AbovePrompt` band), so in a transcript row
+the click is the way in. `$.ui.press({ plugin, key })` presses one from a test.
+
+State is the plugin's own problem: a press must record its choice somewhere the next render reads,
+and a module-level map keyed by `tool_use_id` grows for the session unless it is bounded. The
+engine's own answer is a `Client`, below.
+
+## A `Client` is the engine's own state, and it cannot draw an image
+
+`Client` mounts a second module of the plugin as a live instance with `surface.state` /
+`setState`, kept across redraws *"while a `Client` under this key stays in the tree"* and dropped
+with it — so nothing leaks, and `setState` repaints one instance where `$.ui.invalidate` throws
+away every cached render answer in the session.
+
+Two things it cannot do. `ClientElements` is `Omit<Elements['terminal'], 'Client' | 'Raster' |
+'Image'>`, so result parts that are images cannot move inside one. And it cannot change what the
+*engine* draws, so the row's header stays with the hook either way.
+
+## A part the renderer refuses costs the whole row, not the part
+
+`Code` with `format: "diff"` refuses a hunk whose header does not count its lines, and a refused
+tree takes the row with it: *"codemode: ui.render (ToolUse) refused: Code source is not a unified
+diff … the engine drew its own"*. The module, the other exports and the results all vanish over
+one bad header.
+
+A module's output is agent-written, so anything handed to a strict element is checked first —
+`counts()` in `draw.tsx` tallies each hunk against its header and falls back to plain text. The
+same reasoning is why `sourceLimit` exists.
+
 ## A script in scratch cannot import the project's dependencies
 
 Node resolves a bare specifier by walking up from the script's own directory, never from the

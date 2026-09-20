@@ -137,6 +137,28 @@ Both are `@cloudflare/shell`'s implementations, served unchanged, and the declar
 about either. Until the two sides agree, the declarations should at least say which flags each
 compiles and that the replacement is literal.
 
+## A props rewrite is asserted, not checked
+
+The row hands the engine rewritten props through `next(headed(e, header) as never)`. The cast is
+there because `headed` returns a structurally equivalent object that TypeScript cannot prove is
+the narrowed render event, and it is the one place in the hook where types are asserted rather
+than checked.
+
+It has already cost something. An edit dropped the call, leaving `next(e)` — equally well typed,
+and silently the wrong behaviour. `tsc` caught it only as an unused `headed`; no test did, because
+every test that would have noticed asserts on what the engine was handed rather than on how. Typing
+`headed`'s return as the event would make the next such drop a type error.
+
+## `$.ui.invalidate` is the only redraw, and it is the whole session
+
+A press on the row's control, and a phrase arriving from the summariser, both repaint by calling
+`$.ui.invalidate("ui.render")` — which throws away every cached render answer in the session to
+redraw one row. It is the only redraw a render hook has.
+
+A `Client` has `setState`, which repaints one instance (`gotchas.md`). Moving the row's state
+there would fix this and the boundedness of `chosen` at once, at the cost of a mounted instance per
+drawn row and no images inside it. Unmeasured either way, which is why it has not moved.
+
 ## Undone
 
 - **A non-function default export could be the answer rather than an error.** It costs a round

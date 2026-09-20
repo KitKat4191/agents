@@ -101,6 +101,44 @@ An earlier version put the declarations behind a `types()` export on each module
 It worked, and it was one idea short: if the answer is a filesystem, exploring it
 should be `readdir` rather than a bespoke call.
 
+## Why every export is its own part
+
+One YAML object was the shape before tagging existed, and it survived tagging as the home for
+whatever was left untagged. It cost two things. A reader could not tell which value was which
+without reading the keys back out of the YAML, and a string export was folded — `yaml` rewraps a
+long line and doubles a blank one, which is the top entry in `complaints.md` and 31 of 114 results
+in the session audited in `issues.md`.
+
+Handled on its own, an export is encoded as what it is: a string as its text, verbatim; an image
+as an image; a diff as a diff; anything else as YAML. The recognition was already per export —
+bundling simply threw it away for everything it did not recognise.
+
+What it needed was one bit the host did not have: `export const a = 1` and a default export
+returning `{ a: 1 }` arrive as the same value. `hoist` knows which it built, so it says so with a
+`codemode/exports` marker, and `Sandbox.execute` unwraps it into `exports: true` so the marker
+never escapes the sandbox package. It is the same trick `virtual:content` already uses, and
+carries the same small risk: a default export that literally returns that key would be misread.
+
+The cost is about seven characters an export — `[answer — text]` where `answer: 42` stood. For a
+single small value that is a loss; for a string, a diff or an image it is the difference between
+arriving intact and arriving folded.
+
+## Why the row names itself rather than asking the call to
+
+`summary` was a tool argument: the model wrote a gerund phrase for every call, the description
+spent a paragraph explaining it, and every call paid for both. The phrase is for the person reading
+the transcript, not for the model, so it belongs on the presentation side.
+
+`$.model.complete` reads the module and writes the phrase instead. A render hook may call it and
+the hook's budget clock stops while it runs (`gotchas.md`), so the only rule is not to await it:
+`ui.render` is cached per (props, viewport width), so waiting would stall the first paint and a
+resize would ask again. The request goes out once per call, detached, and the row draws `Thinking…`
+until it lands.
+
+What is lost is intent. The model knows *why* it made a call; a summariser reading the module only
+knows what the code does. That was the argument for keeping the field, and it lost to the arithmetic:
+a phrase on every call, for the calls a person never reads.
+
 ## Why `sh` exists, and what it costs
 
 Exposing a shell reopens most of what the isolate closes: a command can do

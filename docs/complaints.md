@@ -77,6 +77,10 @@ YAML.stringify(shrunk, { lineWidth: 0, blockQuote: "literal" })
 `lineWidth: 0` stops the folding, `blockQuote: "literal"` writes `|` instead of `>`. Both are
 inside this repo.
 
+Mostly settled since, from the other end: a string export is no longer put through YAML at all, so
+it arrives as the module wrote it. What still folds is a value that is genuinely structured, where
+YAML is the right encoding and its line width is the wrong default. See `decisions.md`.
+
 Confirmed from outside: of 114 results in an audited session, 31 came back folded and 19 more in
 the escaped double-quoted form, which is worse — YAML wraps a long token mid-token with a `\`
 continuation, so a scratchpad path the agent had to copy into its next call arrived split across

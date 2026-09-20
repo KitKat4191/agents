@@ -69,10 +69,21 @@ and every other line keeps its number, so a stack trace still names what the age
 
 ## How a result comes back
 
-A module answers with what it exports, or with what its default export returns. `content.ts` walks
-that value: each tagged export leaves as its own part — an image as a real MCP image part, anything
-else as text whose `_meta` names the kind, the export it came from, and its language or alt text.
-Untagged exports stay one YAML part, as every result was before tagging existed.
+A module answers with what it exports, or with what its default export returns, and those are not
+the same thing — the rewrite wraps named exports in a `codemode/exports` marker so the host can
+tell `export const a = 1` from a default export that returned `{ a: 1 }`. `Sandbox.execute`
+unwraps it and reports `exports: true` instead, so the marker never leaves the sandbox package.
+
+**Every export leaves as its own part**, named and encoded as what it is on its own: an image as a
+real MCP image part, a diff as a diff, a string as its text, anything else as YAML. Bundling them
+into one YAML object lost both halves of that — a reader could not tell which value was which, and
+a string export came back folded by YAML rather than as the string it was. The response budget is
+spent across them in order, so a result as a whole costs what it always did.
+
+A call's timing rides in the first part's `_meta` as `codemode/timing`. Only the host can take it
+apart: it parses the module, waits on the isolate, and serves every capability the isolate calls
+back for, so `{ prepared, host, total }` is three numbers no one else holds. `_meta` never reaches
+the model, so the row can price a call without the answer paying for the sentence.
 
 An export can carry its own kind without the module saying so, but only where that is a fact rather
 than a resemblance. A `Response` is tagged in the sandbox from the `content-type` it was served
@@ -82,9 +93,12 @@ because neither ever had a content type to carry. Nothing reads prose and decide
 like: that guess is what once recoloured a fetched page's `# heading` as a comment. A module's own
 tag is final, and a `Response` inside one fills it in rather than replacing it.
 
-Each tagged part is preceded by a label part — `[patch — diff, 3 lines]` — because parts are drawn
-apart but **read together**: a model sees one part's text run into the next, and `_meta` is
-invisible to it. The row skips those labels, having named each block from `codemode/name` already.
+Each part is preceded by a label part — `[patch — diff, 3 lines]` — because parts are drawn apart
+but **read together**: a model sees one part's text run into the next, and `_meta` is invisible to
+it. Every label past the first begins with a newline for the same reason: a value that does not end
+in one, which most exports do not, would otherwise weld itself to the label after it. The newline
+goes on the label rather than the value, so a string export stays exactly as the module wrote it.
+The row skips those labels, having named each block from `codemode/name` already.
 
 ## What the mod does
 
@@ -99,7 +113,7 @@ Collapsed, `ToolGroup` draws one line naming the server and a count, and `ToolUs
 across 21 group renders it fired zero times. Expanded (ctrl+o, `--verbose`), each call draws as its
 own `ToolUse` row. A rewrite of `ToolGroup.calls` is **ignored**, silently: `isExpanded` is, in the
 type's own words, "the one prop of the three a rewrite changes on the screen". So the group's hook
-adds each call's summary under the engine's own line, and the row's hook does everything else.
+adds each call's phrase under the engine's own line, and the row's hook does everything else.
 
 `gotchas.md` records an exhaustive search for a way to make a `code` call readable in the
 transcript, ending in "the escaped one-line argument is irreducible". It was irreducible because
@@ -114,21 +128,32 @@ go the module, highlighted as TypeScript with a line gutter, and then the result
 draws itself because withholding it is the only way to put anything above it.
 
 Each part is drawn as what it says it is: a tagged language through the highlighter, a diff through
-`Code`'s own `format: "diff"`, an image through `Image` where the surface has one, a failure in red.
-Only an untagged text part is still guessed at, and only for JSON — an untagged result declares no
-language, because its values carry arbitrary text and highlighting it as YAML once recoloured a
-fetched page's `# heading` as a comment.
+`Code`'s own `format: "diff"`, an image through `Image` where the surface has one, a failure in
+red, and text as text — markup inside a text part is its content, not its form. Only an untagged
+text part is still guessed at, and only for JSON, because its values carry arbitrary text and
+highlighting it as YAML once recoloured a fetched page's `# heading` as a comment.
 
-The drawing is per call and on by default: `summary` names the call in the header, and
-`showCode: false` hands the row back to the engine's one line. The module is what the call is, so
-the transcript reads as the code that ran rather than as one escaped line of it.
+A diff is counted before it is drawn. `Code` refuses a hunk whose header does not match its lines,
+and a refused tree costs the whole row rather than the block, so a module's output — which is
+agent-written and may be malformed — is checked and falls back to plain text.
+
+**Nothing asks the call to name itself.** The row's phrase comes from `$.model.complete` reading
+the module: asked for once per call, detached, with the row drawing `Thinking…` until it lands. A
+hook's budget clock stops for a `$` call, so the completion costs the render nothing; waiting on it
+would cost the first paint everything, and a resize would ask again.
+
+The drawing is per call and on by default, and a `Button` in the row swaps it: `show raw` hands
+back the engine's escaped line and the result as the model read it, `show module` brings the
+highlighted module back. `showCode` is only the default the model sets, and what the person chose
+is kept per row in a bounded map — a `Client` would own that state properly, at the cost of an
+instance per drawn row and no images inside it (`gotchas.md`).
 
 `claude plugin validate` prints the whole of what the plugin may do, which is the point of keeping
 it this small:
 
 ```
 hooks: ui.render{component=ToolGroup}, ui.render{component=ToolUse, props has {tool=mcp__plugin_codemode_codemode__code}}
-calls: $.ui.resolve
+calls: $.model.complete (via phraseOf), $.ui.invalidate, $.ui.resolve
 ```
 
 The hooks module does not register the tool, run the code, or reach a disk — the manifest's
@@ -171,20 +196,24 @@ trusting either row.
 
 | File | Lines | Role |
 | --- | --- | --- |
-| `codemode-claude-plugin/hooks/register.tsx` | 296 | The mod: the tool's row, drawn |
-| `codemode-sandbox/src/module.ts` | 285 | Parses the agent's module, rewrites it, and names every fault |
-| `codemode-mcp/src/content.ts` | 214 | A result's exports and logs, as content parts |
-| `codemode-sandbox/src/executor.ts` | 146 | Miniflare lifecycle, capability bridge, timeout |
+| `codemode-sandbox/src/module.ts` | 294 | Parses the agent's module, rewrites it, and names every fault |
+| `codemode-claude-plugin/hooks/draw.tsx` | 256 | What a row draws: the module, the parts, the raw pair |
+| `codemode-mcp/src/content.ts` | 253 | A result's exports and logs, as one content part each |
+| `codemode-claude-plugin/hooks/register.tsx` | 217 | The mod: the tool's row, drawn |
+| `codemode-sandbox/src/executor.ts` | 196 | Miniflare lifecycle, capability bridge, timeout, timing |
 | `codemode-sandbox/src/node-fs.ts` | 140 | `node:fs` behind `@cloudflare/shell`'s `FileSystem` interface |
-| `codemode-sandbox/src/filesystems.ts` | 113 | The filesystem, the scratch directory, and the declarations |
+| `codemode-sandbox/src/filesystems.ts` | 131 | The filesystem, the scratch directory, and the declarations |
+| `codemode-claude-plugin/hooks/summarise.ts` | 86 | The phrase naming a row, asked for once and answered later |
 | `codemode-sandbox/src/gateway/index.js` | 72 | The isolate's module map, and the Worker Loader call |
 | `codemode-sandbox/src/gateway/isolate/responses.js` | 68 | A fetched `Response`, tagged by what it was served as |
-| `codemode-mcp/src/server.ts` | 67 | The `code` tool: description, schema, handler |
 | `codemode-sandbox/src/shell.ts` | 67 | `sh` as a provider, and the declarations for it |
+| `codemode-mcp/src/server.ts` | 64 | The `code` tool: description, schema, handler |
 | `codemode-mcp/src/describe.ts` | 50 | The bootstrap the description carries |
 | `codemode-sandbox/src/codec.ts` | 44 | Bytes across the host bridge, which JSON alone loses |
 | `codemode-sandbox/src/gateway/generate.js` | 43 | The modules that cannot exist before the call does |
+| `codemode-mcp/src/reading.ts` | 41 | Reading a result back: its answer, its exports, its timing |
 | `codemode-sandbox/src/gateway/isolate/executor.js` | 35 | The isolate's entrypoint: calls, tags, captures logs |
+| `codemode-claude-plugin/hooks/bounded.ts` | 32 | A map that forgets, for state a session would otherwise grow |
 | `codemode-sandbox/src/codemode.ts` | 24 | The one import of Cloudflare's packages, past the shim |
 | `codemode-sandbox/src/index.ts` | 14 | What a front end may import |
 | `codemode-sandbox/src/exportable.ts` | 11 | The one identifier check both generators use |
