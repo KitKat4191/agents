@@ -76,7 +76,8 @@ export async function codeServer(executor: Sandbox): Promise<McpServer> {
 			const outcome = await executor.execute(code, [shell], { ...defaults(), ...given });
 
 			if (outcome.error !== undefined) {
-				return { content: [{ type: "text" as const, text: `Error: ${outcome.error}` }], isError: true };
+				/* What it printed on the way is what says whether running it again is safe. */
+				return { content: parts(`Error: ${outcome.error}`, outcome.logs), isError: true };
 			}
 
 			return {

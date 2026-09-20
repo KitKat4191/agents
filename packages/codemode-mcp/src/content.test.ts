@@ -7,6 +7,10 @@ import { after, test } from "node:test";
 import { codeServer } from "./server.ts";
 import { plain } from "./reading.ts";
 
+function join(...rows: string[]): string {
+	return rows.join("\n");
+}
+
 const sandbox = new Sandbox({ providers: [fsProvider()] });
 const client = new Client({ name: "test", version: "1.0.0" });
 const wrapped = await codeServer(sandbox);
@@ -227,6 +231,38 @@ test("gives every export its own part, named and saying what it is", async () =>
 		},
 		{ type: "text", text: "\n[shape — yaml, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
 		{ type: "text", text: "a: 1\n", _meta: { "codemode/encoding": "yaml", "codemode/name": "shape" } },
+	]);
+});
+
+/*
+ * A module that mutated the host says what it touched with `console.log`. The error path threw
+ * every line of that away, at the one moment it decides whether running the module again is safe.
+ */
+test("returns what a module logged before it threw", async () => {
+	const result = await client.callTool({
+		name: "code",
+		arguments: {
+			code: join(
+				'console.log("rewrote one.ts");',
+				'console.log("rewrote two.ts");',
+				'throw new Error("the third would not parse");',
+			),
+		},
+	});
+
+	assert.equal(result.isError, true);
+	assert.deepEqual(plain(result.content), [
+		{
+			type: "text",
+			text: "Error: the third would not parse",
+			_meta: { "codemode/encoding": "text" },
+		},
+		{ type: "text", text: "\n[console, 2 lines]\n", _meta: { "codemode/encoding": "label" } },
+		{
+			type: "text",
+			text: "rewrote one.ts\nrewrote two.ts",
+			_meta: { "codemode/encoding": "text" },
+		},
 	]);
 });
 
