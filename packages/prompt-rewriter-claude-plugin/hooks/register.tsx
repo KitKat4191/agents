@@ -46,9 +46,11 @@ const NOTE_PREFIX =
 	"The prompt above, rewritten for precision by the prompt-rewriter mod, with misheard words corrected and any reading the user picked settled. It is a reading of what they meant: where it asks for something their own words don't, their words win.";
 
 export function isWorthRewriting(e: PromptSubmitInput): boolean {
-	const isTyped = e.origin.kind === "composer" || e.origin.kind === "bridge";
+	return isTyped(e.origin) && !e.command && !e.isMeta && e.text.trim().length >= MIN_LENGTH;
+}
 
-	return isTyped && !e.command && !e.isMeta && e.text.trim().length >= MIN_LENGTH;
+function isTyped(origin: { kind: string }): boolean {
+	return origin.kind === "composer" || origin.kind === "bridge";
 }
 
 function parseMode(value: unknown): Mode {
@@ -98,9 +100,7 @@ export const register: Register = (on) => {
 
 	on("prompt.submit", async ($, e, next) => {
 		const mode = parseMode(await $.store.get("mode"));
-		const isTyped = e.origin.kind === "composer" || e.origin.kind === "bridge";
-
-		if (isTyped && !e.command && (await read($, awaitingReview))) {
+		if (isTyped(e.origin) && !e.command && (await read($, awaitingReview))) {
 			await update($, awaitingReview, () => false);
 
 			return next(e);
@@ -184,7 +184,7 @@ export const register: Register = (on) => {
 	});
 
 	on("ui.render", { component: "UserMessage" }, async ($, e, next) => {
-		const rewrite = isAnnotating && e.props.origin.kind === "composer" ? rewrites.get(e.props.text) : undefined;
+		const rewrite = isAnnotating && isTyped(e.props.origin) ? rewrites.get(e.props.text) : undefined;
 
 		if (rewrite === undefined) return next(e);
 
