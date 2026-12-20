@@ -33,6 +33,7 @@ type Timed = Rewrite & { stages: Stages };
 const unrated = atom({ plugin: "prompt-rewriter", key: "unrated" } as const, null);
 const awaitingReview = atom({ plugin: "prompt-rewriter", key: "awaitingReview" } as const, false);
 const underReview = atom({ plugin: "prompt-rewriter", key: "underReview" } as const, null);
+const editing = atom({ plugin: "prompt-rewriter", key: "editing" } as const, null);
 const annotations = atom({ plugin: "prompt-rewriter", key: "annotations" } as const, {});
 const MAX_ANNOTATIONS = 50;
 
@@ -98,6 +99,15 @@ export const register: Register = (on) => {
 		const mode = parseMode(await $.store.get("mode"));
 		if (isTyped(e.origin) && !e.command && (await read($, awaitingReview))) {
 			await update($, awaitingReview, () => false);
+			const edited = await read($, editing);
+
+			if (edited !== null) {
+				await update($, editing, () => null);
+				const isUnchanged = e.text.trim() === edited.rewrite.trim();
+				await rateRewrite($, edited.id, isUnchanged ? "good" : "bad", isUnchanged ? undefined : e.text).catch(
+					() => {},
+				);
+			}
 
 			return next(e);
 		}
@@ -129,14 +139,22 @@ export const register: Register = (on) => {
 			}
 
 			case "band": {
+				await update($, unrated, () => null);
 				const choice = await awaitChoice($, text);
-				if (choice === "rewrite" || choice === "typed") {
-					await rateRewrite($, rewritten.id, choice === "rewrite" ? "good" : "bad").catch(() => {});
+				if (choice === "rewrite") {
+					await rateRewrite($, rewritten.id, "good").catch(() => {});
+
+					return next({ ...e, text });
 				}
-				if (choice === "rewrite") return next({ ...e, text });
-				if (choice === "typed") return next(e);
+				if (choice === "typed") {
+					await rateRewrite($, rewritten.id, "bad", e.text).catch(() => {});
+
+					return next(e);
+				}
 				if (choice === "edit" && (await putInBox($, e.text, text, false))) {
-					return { drop: "Rewrite is in the prompt box: edit it, or press Enter to send it" };
+					await update($, editing, () => ({ id: rewritten.id, rewrite: text }));
+
+					return { drop: "Rewrite is in the prompt box: edit it, then press Enter to send it" };
 				}
 
 				return withNote();
@@ -343,10 +361,10 @@ async function save($: EngineInterface, record: Rewrite): Promise<void> {
 	await $.fs.rename(`${path}.tmp`, path);
 }
 
-async function rateRewrite($: EngineInterface, id: string, rating: Rating): Promise<void> {
+async function rateRewrite($: EngineInterface, id: string, rating: Rating, sent?: string): Promise<void> {
 	const path = await recordPath($, id);
 	const record = JSON.parse(await $.fs.read(path)) as Rewrite;
-	await save($, { ...record, rating });
+	await save($, { ...record, rating, ...(sent === undefined ? {} : { sent }) });
 }
 
 async function rewrite(
