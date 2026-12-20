@@ -72,11 +72,14 @@ test("markup groups an edit into whole phrases, absorbing a match no longer than
 	]);
 });
 
-test("Tab, or the right arrow at the end of the draft, takes the suggestion", () => {
+test("Tab, or the up or right arrow at the end of the draft, takes the suggestion", () => {
 	const draft = { text: "fix the flaky test", cursor: 18 };
 	const cases = [
 		[{ ...draft, key: { key: "tab" } }, true],
 		[{ ...draft, key: { key: "right" } }, true],
+		[{ ...draft, key: { key: "up" } }, true],
+		[{ ...draft, cursor: 4, key: { key: "up" } }, false],
+		[{ ...draft, key: { key: "up", shift: true } }, false],
 		[{ ...draft, cursor: 4, key: { key: "right" } }, false],
 		[{ ...draft, key: { key: "right", shift: true } }, false],
 		[{ ...draft, key: { key: "tab", ctrl: true } }, false],

@@ -29,7 +29,7 @@ export function isAcceptKey(edit: { key?: ClientKeyEvent; text: string; cursor: 
 	const { key } = edit;
 	if (key === undefined || key.shift || key.ctrl || key.meta) return false;
 
-	return key.key === "tab" || (key.key === "right" && edit.cursor === edit.text.length);
+	return key.key === "tab" || ((key.key === "up" || key.key === "right") && edit.cursor === edit.text.length);
 }
 
 function isTyped(origin: { kind: string }): boolean {
@@ -89,7 +89,7 @@ export const register: Register = (on) => {
 		return (
 			<Box gap="sm">
 				{changeMarkup(Text, offered.typed, offered.rewrite)}
-				<Button key="accept" label="Accept" onPress={accept} />
+				<Button key="accept" label="Accept ↑" onPress={accept} />
 			</Box>
 		);
 	});
