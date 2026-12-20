@@ -33,14 +33,14 @@ type Timed = Rewrite & { stages: Stages };
 const unrated = atom({ plugin: "prompt-rewriter", key: "unrated" } as const, null);
 const awaitingReview = atom({ plugin: "prompt-rewriter", key: "awaitingReview" } as const, false);
 const underReview = atom({ plugin: "prompt-rewriter", key: "underReview" } as const, null);
-const editing = atom({ plugin: "prompt-rewriter", key: "editing" } as const, null);
 const annotations = atom({ plugin: "prompt-rewriter", key: "annotations" } as const, {});
 const MAX_ANNOTATIONS = 50;
 
-type Choice = "rewrite" | "typed" | "edit" | "unanswered";
+type Choice = { kind: "send"; text: string } | { kind: "typed" } | { kind: "unanswered" };
 type Rewritten = { id: string; text: string };
 
 let decide: ((choice: Choice) => void) | undefined;
+let draft: string | undefined;
 
 const NOTE_PREFIX =
 	"The prompt above, rewritten for precision by the prompt-rewriter mod, with misheard words corrected and any reading the user picked settled. It is a reading of what they meant: where it asks for something their own words don't, their words win.";
@@ -99,15 +99,6 @@ export const register: Register = (on) => {
 		const mode = parseMode(await $.store.get("mode"));
 		if (isTyped(e.origin) && !e.command && (await read($, awaitingReview))) {
 			await update($, awaitingReview, () => false);
-			const edited = await read($, editing);
-
-			if (edited !== null) {
-				await update($, editing, () => null);
-				const isUnchanged = e.text.trim() === edited.rewrite.trim();
-				await rateRewrite($, edited.id, isUnchanged ? "good" : "bad", isUnchanged ? undefined : e.text).catch(
-					() => {},
-				);
-			}
 
 			return next(e);
 		}
@@ -141,23 +132,23 @@ export const register: Register = (on) => {
 			case "band": {
 				await update($, unrated, () => null);
 				const choice = await awaitChoice($, text);
-				if (choice === "rewrite") {
-					await rateRewrite($, rewritten.id, "good").catch(() => {});
 
-					return next({ ...e, text });
+				switch (choice.kind) {
+					case "send": {
+						const isUnchanged = choice.text.trim() === text.trim();
+						await rateRewrite($, rewritten.id, isUnchanged ? "good" : "bad", isUnchanged ? undefined : choice.text).catch(
+							() => {},
+						);
+
+						return next({ ...e, text: choice.text });
+					}
+					case "typed":
+						await rateRewrite($, rewritten.id, "bad", e.text).catch(() => {});
+
+						return next(e);
+					case "unanswered":
+						return withNote();
 				}
-				if (choice === "typed") {
-					await rateRewrite($, rewritten.id, "bad", e.text).catch(() => {});
-
-					return next(e);
-				}
-				if (choice === "edit" && (await putInBox($, e.text, text, false))) {
-					await update($, editing, () => ({ id: rewritten.id, rewrite: text }));
-
-					return { drop: "Rewrite is in the prompt box: edit it, then press Enter to send it" };
-				}
-
-				return withNote();
 			}
 
 			case "ask": {
@@ -217,19 +208,29 @@ export const register: Register = (on) => {
 	on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
 		if (e.props.hasSurvey) return next(e);
 
-		const { Box, Button, Text } = $.ui.resolve(e);
+		const { Box, Button, Input, Text } = $.ui.resolve(e);
 		const reviewing = await read($, underReview);
 
 		if (reviewing !== null) {
-			const choose = (choice: Choice) => () => decide?.(choice);
+			const send = (text: string) => decide?.({ kind: "send", text });
 
 			return (
 				<Box flexDirection="column">
-					<Text>{reviewing.rewrite}</Text>
+					<Text dimColor>Rewrite: edit it if you like, then send</Text>
+					<Input
+						key="rewrite"
+						value={draft ?? reviewing.rewrite}
+						rows={Math.min(6, Math.max(2, Math.ceil(reviewing.rewrite.length / 70)))}
+						submitLabel="send"
+						autoFocus
+						onInput={(value) => {
+							draft = value;
+						}}
+						onSubmit={send}
+					/>
 					<Box gap="sm">
-						<Button key="rewrite" label="Send rewrite" onPress={choose("rewrite")} />
-						<Button key="typed" label="Send as typed" onPress={choose("typed")} />
-						<Button key="edit" label="Edit" onPress={choose("edit")} />
+						<Button key="send" label="Send" onPress={() => send(draft ?? reviewing.rewrite)} />
+						<Button key="typed" label="Send as typed" onPress={() => decide?.({ kind: "typed" })} />
 					</Box>
 				</Box>
 			);
@@ -306,7 +307,8 @@ async function putInBox($: EngineInterface, typed: string, rewrite: string, isPa
 }
 
 async function awaitChoice($: EngineInterface, rewrite: string): Promise<Choice> {
-	decide?.("unanswered");
+	decide?.({ kind: "unanswered" });
+	draft = undefined;
 	const chosen = new Promise<Choice>((resolve) => {
 		decide = resolve;
 	});
@@ -314,12 +316,13 @@ async function awaitChoice($: EngineInterface, rewrite: string): Promise<Choice>
 	$.ui.status("Prompt rewriter: waiting for your choice…");
 	const stop = new AbortController();
 	void $.clock.sleep(REVIEW_TIMEOUT_MS, { signal: stop.signal }).then(
-		() => decide?.("unanswered"),
+		() => decide?.({ kind: "unanswered" }),
 		() => {},
 	);
 	const choice = await chosen;
 	stop.abort();
 	decide = undefined;
+	draft = undefined;
 	$.ui.status(undefined);
 	await update($, underReview, () => null);
 
