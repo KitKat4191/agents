@@ -33,8 +33,8 @@ declare module "claude-code" {
 	interface PluginState {
 		"better-prompt": {
 			suggestion:
-				| { isComplete: false; isStale: boolean; typed: string; rewrite: string; run: number; earlier: string | null }
-				| { isComplete: true; isStale: boolean; id: string; typed: string; rewrite: string }
+				| { isComplete: false; isStale: boolean; typed: string; rewrite: string; question: Ambiguity | null; run: number; earlier: string | null }
+				| { isComplete: true; isStale: boolean; id: string; typed: string; rewrite: string; question: Ambiguity | null }
 				| null;
 		};
 	}
