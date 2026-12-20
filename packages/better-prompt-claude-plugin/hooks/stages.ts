@@ -163,3 +163,17 @@ export function continueWith(partial: string, earlier: string | null): string {
 
 	return boundary === -1 ? partial : partial + earlier.slice(partial.length + boundary);
 }
+
+export function findsSomethingNew(used: Extracted, fresh: Extracted): boolean {
+	const known = new Set([
+		...used.references.map((reference) => `reference:${reference.phrase}`),
+		...used.ambiguities.map((ambiguity) => `ambiguity:${ambiguity.phrase}`),
+		...used.corrections.map((correction) => `correction:${correction.typed}`),
+	]);
+
+	return [
+		...fresh.references.map((reference) => `reference:${reference.phrase}`),
+		...fresh.ambiguities.map((ambiguity) => `ambiguity:${ambiguity.phrase}`),
+		...fresh.corrections.map((correction) => `correction:${correction.typed}`),
+	].some((phrase) => !known.has(phrase));
+}

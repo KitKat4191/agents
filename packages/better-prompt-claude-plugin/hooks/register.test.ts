@@ -2,7 +2,7 @@ import { expect, test } from "claude-code/testing";
 
 import { isAcceptKey, isTextChange, isWorthSuggesting } from "./register.tsx";
 import { EXTRACTED, parse } from "./schema.ts";
-import { applyPicks, continueWith, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
+import { applyPicks, continueWith, findsSomethingNew, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
 
 test("only a draft long enough to rewrite, and not a slash command, gets a suggestion", () => {
 	const cases = [
@@ -146,4 +146,24 @@ test("a rewrite still streaming borrows the rest of the earlier suggestion, from
 	expect(continueWith("Fix the fla", "Fix the flaky test in CI.")).toBe("Fix the fla test in CI.");
 	expect(continueWith("Fix the flaky test in CI, please.", "Fix the flaky test.")).toBe("Fix the flaky test in CI, please.");
 	expect(continueWith("Fix", null)).toBe("Fix");
+});
+
+test("a refreshed extraction counts as new only when it covers a phrase the used one didn't", () => {
+	const used = {
+		references: [{ phrase: "it", refersTo: "the deploy script" }],
+		ambiguities: [],
+		identifiers: ["deploy.sh"],
+		corrections: [{ typed: "get hub", meant: "GitHub" }],
+	};
+	const reworded = {
+		...used,
+		references: [{ phrase: "it", refersTo: "deploy.sh, the script" }],
+		identifiers: ["deploy.sh", "main"],
+	};
+	const asksMore = { ...used, ambiguities: [{ phrase: "the bucket", readings: ["logs", "backups"] }] };
+	const correctsMore = { ...used, corrections: [...used.corrections, { typed: "pull you me", meant: "Pulumi" }] };
+
+	expect(findsSomethingNew(used, reworded)).toBe(false);
+	expect(findsSomethingNew(used, asksMore)).toBe(true);
+	expect(findsSomethingNew(used, correctsMore)).toBe(true);
 });

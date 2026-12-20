@@ -4,7 +4,7 @@ import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register
 import type { Ambiguity, Extracted, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
 import { EXTRACTED, parse } from "./schema.ts";
-import { NOTHING_EXTRACTED, applyPicks, continueWith, extractPrompt, markup, partialMarkup, recall, remember } from "./stages.ts";
+import { NOTHING_EXTRACTED, applyPicks, continueWith, extractPrompt, findsSomethingNew, markup, partialMarkup, recall, remember } from "./stages.ts";
 import type { MarkupSegment } from "./stages.ts";
 
 const MIN_LENGTH = 12;
@@ -236,6 +236,15 @@ async function offer($: EngineInterface, generation: number, typed: string, rewr
 	);
 }
 
+async function resuggest($: EngineInterface, typed: string): Promise<void> {
+	if ((await $.prompt.read()).text !== typed) return;
+	recentRewrites.delete(typed);
+	const generation = ++typingGeneration;
+	running?.abort();
+	await update($, suggestion, (shown) => (shown === null ? null : { ...shown, isStale: true }));
+	void suggestAfterPause($, generation);
+}
+
 async function answerQuestion($: EngineInterface, phrase: string, reading: string | null): Promise<void> {
 	draft.picks.set(phrase, reading);
 	const typed = (await $.prompt.read()).text;
@@ -350,9 +359,12 @@ async function rewrite(
 		current.extraction = extraction;
 	} else if (!current.isRefreshing) {
 		current.isRefreshing = true;
+		const used = extraction;
 		void extract($, text, current.stop.signal)
-			.then((fresh) => {
-				if (fresh !== undefined) current.extraction = fresh.references;
+			.then(async (fresh) => {
+				if (fresh === undefined) return;
+				current.extraction = fresh.references;
+				if (findsSomethingNew(used, fresh.references)) await resuggest($, text);
 			})
 			.catch(() => {})
 			.finally(() => {
