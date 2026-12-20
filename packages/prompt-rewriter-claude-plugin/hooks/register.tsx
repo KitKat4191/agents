@@ -361,7 +361,7 @@ async function rewrite(
 		() => {},
 	);
 	const forkedAt = await $.clock.now();
-	const extracted = await $.model.fork({ prompt: extractPrompt(text) }, { signal: stop.signal });
+	const extracted = await $.model.fork({ prompt: extractPrompt(text), effort: "low" }, { signal: stop.signal });
 	stop.abort();
 	const referencesStage =
 		"usage" in extracted
@@ -397,6 +397,7 @@ async function rewrite(
 	const rewritten = await $.model.complete({
 		model: await $.session.model(),
 		prompt: rewritePrompt(text, references),
+		effort: "low",
 		timeoutMs: STAGE_TIMEOUT_MS,
 	});
 
