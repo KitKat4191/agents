@@ -8,14 +8,23 @@ import type {
 } from "claude-code";
 
 import type { Extracted, Rating, Rewrite } from "../types";
-import { NOTHING_EXTRACTED, extractPrompt, parseExtracted, rewritePrompt, settle } from "./stages";
+import {
+	NOTHING_EXTRACTED,
+	diffDecorations,
+	extractPrompt,
+	parseExtracted,
+	rewritePrompt,
+	settle,
+	wordDiff,
+} from "./stages";
 
-const MODES = ["context", "replace", "review", "off"] as const;
+const MODES = ["context", "replace", "fill", "paint", "band", "ask", "key", "off"] as const;
 type Mode = (typeof MODES)[number];
 
 const MIN_LENGTH = 12;
 const STAGE_TIMEOUT_MS = 30_000;
 const MAX_QUESTIONS = 1;
+const REVIEW_TIMEOUT_MS = 120_000;
 
 type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffort };
 type Stages = { references?: Stage; rewrite: Stage };
@@ -23,6 +32,18 @@ type Timed = Rewrite & { stages: Stages };
 
 const unrated = atom({ plugin: "prompt-rewriter", key: "unrated" } as const, null);
 const awaitingReview = atom({ plugin: "prompt-rewriter", key: "awaitingReview" } as const, false);
+const underReview = atom({ plugin: "prompt-rewriter", key: "underReview" } as const, null);
+
+type Choice = "rewrite" | "typed" | "edit" | "unanswered";
+type Rewritten = { id: string; text: string };
+
+let decide: ((choice: Choice) => void) | undefined;
+let isKeyMode = false;
+let isAnnotating = false;
+const rewrites = new Map<string, string>();
+
+const NOTE_PREFIX =
+	"The prompt above, rewritten for precision by the prompt-rewriter mod, with misheard words corrected and any reading the user picked settled. It is a reading of what they meant: where it asks for something their own words don't, their words win.";
 
 export function isWorthRewriting(e: PromptSubmitInput): boolean {
 	const isTyped = e.origin.kind === "composer" || e.origin.kind === "bridge";
@@ -38,8 +59,11 @@ export const register: Register = (on) => {
 	on("session.start", async ($, e, next) => {
 		await $.command.register({
 			name: "rewriter",
-			description: "Prompt rewriter: context (default), replace, review or off; debug toggles showing stage 1's JSON",
+			description:
+				"Prompt rewriter: context (default), replace, fill, paint, band, ask, key or off; debug and annotate toggle",
 		});
+		isKeyMode = parseMode(await $.store.get("mode")) === "key";
+		isAnnotating = (await $.store.get("annotate")) === true;
 
 		return next(e);
 	});
@@ -51,21 +75,23 @@ export const register: Register = (on) => {
 			const mode = parseMode(await $.store.get("mode"));
 			const debug = (await $.store.get("debug")) === true ? "on" : "off";
 
-			return { text: `mode ${mode}, debug ${debug}` };
+			return { text: `mode ${mode}, debug ${debug}, annotate ${isAnnotating ? "on" : "off"}` };
 		}
 
-		if (asked === "debug") {
-			const isShown = (await $.store.get("debug")) !== true;
-			await $.store.set("debug", isShown);
+		if (asked === "debug" || asked === "annotate") {
+			const isOn = (await $.store.get(asked)) !== true;
+			await $.store.set(asked, isOn);
+			if (asked === "annotate") isAnnotating = isOn;
 
-			return { text: `debug ${isShown ? "on" : "off"}` };
+			return { text: `${asked} ${isOn ? "on" : "off"}` };
 		}
 
 		if (!MODES.some((mode) => mode === asked)) {
-			return { text: `Unknown option "${asked}": use ${MODES.join(", ")} or debug` };
+			return { text: `Unknown option "${asked}": use ${MODES.join(", ")}, debug or annotate` };
 		}
 
 		await $.store.set("mode", asked);
+		isKeyMode = asked === "key";
 
 		return { text: `mode ${asked}` };
 	});
@@ -84,63 +110,118 @@ export const register: Register = (on) => {
 			return next(e);
 		}
 
-		$.ui.status("Rewriting prompt…");
-		const isDebugShown = (await $.store.get("debug")) === true;
-		const result = await rewrite($, e.text, isDebugShown).catch((error: unknown) => {
-			$.ui.log(`Rewrite failed (${String(error)})`);
+		const rewritten = await rewriteAndRecord($, e.text);
 
-			return undefined;
-		});
-		$.ui.status(undefined);
-
-		if (result === undefined) {
+		if (rewritten === undefined) {
 			return next(e);
 		}
 
-		const { references, text, stages } = result;
-		$.ui.log(`Rewrite: ${text}`);
-		const record: Timed = {
-			id: `${await $.session.id()}-${await $.clock.now()}`,
-			at: new Date(await $.clock.now()).toISOString(),
-			prompt: e.text,
-			references,
-			rewrite: text,
-			stages,
-		};
-		await save($, record).catch((error: unknown) =>
-			$.ui.log(`Rewrite not saved (${String(error)})`),
-		);
-		await update($, unrated, () => ({ id: record.id, rewrite: text }));
+		const { text } = rewritten;
+		const withNote = () => next({ ...e, context: [...(e.context ?? []), `${NOTE_PREFIX}\n\n${text}`] });
 
-		if (mode === "replace") {
-			return next({ ...e, text });
-		}
+		switch (mode) {
+			case "replace":
+				return next({ ...e, text });
 
-		if (mode === "review") {
-			const filled = await $.prompt.fill({ text });
+			case "fill":
+			case "paint": {
+				if (await putInBox($, e.text, text, mode === "paint")) {
+					return { drop: "Rewrite is in the prompt box: edit it, or press Enter to send it" };
+				}
 
-			if (filled.isFilled) {
-				await update($, awaitingReview, () => true);
-
-				return { drop: "Rewrite is in the prompt box: edit it, or press Enter to send it" };
+				return withNote();
 			}
 
-			$.ui.log(`Review unavailable (${filled.refusal ?? "refused"}): sent with the rewrite beside it`);
+			case "band": {
+				const choice = await awaitChoice($, text);
+				if (choice === "rewrite" || choice === "typed") {
+					await rateRewrite($, rewritten.id, choice === "rewrite" ? "good" : "bad").catch(() => {});
+				}
+				if (choice === "rewrite") return next({ ...e, text });
+				if (choice === "typed") return next(e);
+				if (choice === "edit" && (await putInBox($, e.text, text, false))) {
+					return { drop: "Rewrite is in the prompt box: edit it, or press Enter to send it" };
+				}
+
+				return withNote();
+			}
+
+			case "ask": {
+				const answer = await $.ui
+					.ask(`Send this instead? “${text}”`, {
+						options: ["Send rewrite", "Send as typed"],
+						header: "Rewriter",
+					})
+					.catch(() => undefined);
+				if (answer === "Send rewrite" || answer === "Send as typed") {
+					await rateRewrite($, rewritten.id, answer === "Send rewrite" ? "good" : "bad").catch(() => {});
+				}
+				if (answer === "Send rewrite") return next({ ...e, text });
+				if (answer === "Send as typed") return next(e);
+				if (answer !== undefined && answer.trim() !== "") return next({ ...e, text: answer.trim() });
+
+				return withNote();
+			}
+
+			case "context":
+			case "key":
+				await update($, unrated, () => ({ id: rewritten.id, rewrite: text }));
+
+				return withNote();
 		}
+	});
 
-		const note = `The prompt above, rewritten for precision by the prompt-rewriter mod, with misheard words corrected and any reading the user picked settled. It is a reading of what they meant: where it asks for something their own words don't, their words win.\n\n${text}`;
+	on("ui.key", { component: "Prompt", key: "return" }, async ($, e, next) => {
+		if (!isKeyMode || e.action !== "chat:submit" || e.shift || e.meta || e.ctrl) return next(e);
 
-		return next({ ...e, context: [...(e.context ?? []), note] });
+		const box = await $.prompt.read();
+		if (box.text.trim().length < MIN_LENGTH || box.text.trimStart().startsWith("/")) return next(e);
+		if (await read($, awaitingReview)) return next(e);
+
+		void reviewDraft($, box.text);
+
+		return {};
+	});
+
+	on("ui.render", { component: "UserMessage" }, async ($, e, next) => {
+		const rewrite = isAnnotating && e.props.origin.kind === "composer" ? rewrites.get(e.props.text) : undefined;
+
+		if (rewrite === undefined) return next(e);
+
+		const { Box, Text } = $.ui.resolve(e);
+
+		return (
+			<Box flexDirection="column">
+				{{ type: "engine", ref: 0 }}
+				<Text dimColor>{`↳ ${rewrite}`}</Text>
+			</Box>
+		);
 	});
 
 	on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
-		const shown = await read($, unrated);
-
-		if (e.props.hasSurvey || shown === null) {
-			return next(e);
-		}
+		if (e.props.hasSurvey) return next(e);
 
 		const { Box, Button, Text } = $.ui.resolve(e);
+		const reviewing = await read($, underReview);
+
+		if (reviewing !== null) {
+			const choose = (choice: Choice) => () => decide?.(choice);
+
+			return (
+				<Box flexDirection="column">
+					<Text>{reviewing.rewrite}</Text>
+					<Box gap="sm">
+						<Button key="rewrite" label="Send rewrite" onPress={choose("rewrite")} />
+						<Button key="typed" label="Send as typed" onPress={choose("typed")} />
+						<Button key="edit" label="Edit" onPress={choose("edit")} />
+					</Box>
+				</Box>
+			);
+		}
+
+		const shown = await read($, unrated);
+		if (shown === null) return next(e);
+
 		const rate = (rating: Rating | undefined) => async () => {
 			await update($, unrated, () => null);
 			if (rating !== undefined) await rateRewrite($, shown.id, rating);
@@ -158,6 +239,96 @@ export const register: Register = (on) => {
 		);
 	});
 };
+
+async function rewriteAndRecord($: EngineInterface, prompt: string): Promise<Rewritten | undefined> {
+	$.ui.status("Rewriting prompt…");
+	const isDebugShown = (await $.store.get("debug")) === true;
+	const result = await rewrite($, prompt, isDebugShown).catch((error: unknown) => {
+		$.ui.log(`Rewrite failed (${String(error)})`);
+
+		return undefined;
+	});
+	$.ui.status(undefined);
+
+	if (result === undefined) return undefined;
+
+	const { references, text, stages } = result;
+	$.ui.log(`Rewrite: ${text}`);
+	rewrites.set(prompt, text);
+	const record: Timed = {
+		id: `${await $.session.id()}-${await $.clock.now()}`,
+		at: new Date(await $.clock.now()).toISOString(),
+		prompt,
+		references,
+		rewrite: text,
+		stages,
+	};
+	await save($, record).catch((error: unknown) => $.ui.log(`Rewrite not saved (${String(error)})`));
+
+	return { id: record.id, text };
+}
+
+async function putInBox($: EngineInterface, typed: string, rewrite: string, isPainted: boolean): Promise<boolean> {
+	const filled = await $.prompt.fill({ text: rewrite });
+
+	if (!filled.isFilled) {
+		$.ui.log(`Review unavailable (${filled.refusal ?? "refused"}): sent with the rewrite beside it`);
+
+		return false;
+	}
+
+	await update($, awaitingReview, () => true);
+
+	if (isPainted) {
+		const painted = await $.prompt.paint({ text: rewrite, decorations: diffDecorations(wordDiff(typed, rewrite)) });
+		if (!painted.isPainted) $.ui.log("Diff not painted: the box did not take it");
+	}
+
+	return true;
+}
+
+async function awaitChoice($: EngineInterface, rewrite: string): Promise<Choice> {
+	decide?.("unanswered");
+	const chosen = new Promise<Choice>((resolve) => {
+		decide = resolve;
+	});
+	await update($, underReview, () => ({ rewrite }));
+	$.ui.status("Prompt rewriter: waiting for your choice…");
+	const stop = new AbortController();
+	void $.clock.sleep(REVIEW_TIMEOUT_MS, { signal: stop.signal }).then(
+		() => decide?.("unanswered"),
+		() => {},
+	);
+	const choice = await chosen;
+	stop.abort();
+	decide = undefined;
+	$.ui.status(undefined);
+	await update($, underReview, () => null);
+
+	return choice;
+}
+
+async function reviewDraft($: EngineInterface, typed: string): Promise<void> {
+	const rewritten = await rewriteAndRecord($, typed);
+	const box = await $.prompt.read();
+
+	if (box.text !== typed) {
+		$.ui.log("Rewrite not shown: the draft changed while it ran");
+
+		return;
+	}
+
+	if (rewritten === undefined) {
+		await update($, awaitingReview, () => true);
+		$.ui.log("No rewrite: press Enter to send as typed");
+
+		return;
+	}
+
+	if (!(await putInBox($, typed, rewritten.text, true))) {
+		await update($, awaitingReview, () => true);
+	}
+}
 
 async function recordPath($: EngineInterface, id: string): Promise<string> {
 	const { CLAUDE_PLUGIN_DATA: dataDir } = await $.process.hookEnv();

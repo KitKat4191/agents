@@ -86,3 +86,60 @@ function parseCorrection(item: unknown): Correction | undefined {
 
 	return { meant: item.meant, typed: item.typed };
 }
+
+export type DiffRun = { kind: "same" | "added" | "removed"; text: string };
+
+export function wordDiff(before: string, after: string): DiffRun[] {
+	const from = before.split(/(\s+)/).filter((token) => token !== "");
+	const to = after.split(/(\s+)/).filter((token) => token !== "");
+	const common = Array.from({ length: from.length + 1 }, () => new Array<number>(to.length + 1).fill(0));
+	for (let i = from.length - 1; i >= 0; i--) {
+		for (let j = to.length - 1; j >= 0; j--) {
+			common[i]![j] =
+				from[i] === to[j] ? common[i + 1]![j + 1]! + 1 : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
+		}
+	}
+
+	const runs: DiffRun[] = [];
+	const push = (kind: DiffRun["kind"], text: string) => {
+		const last = runs.at(-1);
+		if (last?.kind === kind) last.text += text;
+		else runs.push({ kind, text });
+	};
+	let i = 0;
+	let j = 0;
+	while (i < from.length || j < to.length) {
+		if (i < from.length && j < to.length && from[i] === to[j]) {
+			push("same", from[i++]!);
+			j++;
+		} else if (i < from.length && (j === to.length || common[i + 1]![j]! >= common[i]![j + 1]!)) {
+			push("removed", from[i++]!);
+		} else {
+			push("added", to[j++]!);
+		}
+	}
+
+	return runs;
+}
+
+export type DiffDecoration = {
+	start: number;
+	end: number;
+	virtualText?: string;
+	color: "diffAddedWord" | "diffRemovedWord";
+	strikethrough?: true;
+};
+
+export function diffDecorations(runs: DiffRun[]): DiffDecoration[] {
+	let offset = 0;
+
+	return runs.flatMap((run): DiffDecoration[] => {
+		if (run.kind === "removed") {
+			return [{ start: offset, end: offset, virtualText: run.text, color: "diffRemovedWord", strikethrough: true }];
+		}
+		const start = offset;
+		offset += run.text.length;
+
+		return run.kind === "added" ? [{ start, end: offset, color: "diffAddedWord" }] : [];
+	});
+}

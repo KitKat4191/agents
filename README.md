@@ -23,7 +23,7 @@ is logged with a Good/Bad row above the prompt, so live use becomes the test set
 
 | | |
 | --- | --- |
-| [`prompt-rewriter-claude-plugin`](packages/prompt-rewriter-claude-plugin) | The Claude Code plugin: `/rewriter` sets the mode (`context`, `replace`, `review`, `off`; `review` puts the rewrite in the prompt box to edit before sending), and `/rewriter debug` shows stage 1's JSON in the transcript; rewrites are logged under the plugin's data folder |
+| [`prompt-rewriter-claude-plugin`](packages/prompt-rewriter-claude-plugin) | The Claude Code plugin: `/rewriter` sets the mode (`context`, `replace`, `off`, and the experimental review flows `fill`, `paint`, `band`, `ask` and `key`), `/rewriter annotate` shows each rewrite under your message, and `/rewriter debug` shows stage 1's JSON in the transcript; rewrites are logged under the plugin's data folder |
 
 ```sh
 pnpm install && pnpm -r build && pnpm -r test

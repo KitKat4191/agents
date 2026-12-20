@@ -1,7 +1,7 @@
 import { expect, test } from "claude-code/testing";
 
 import { isWorthRewriting } from "./register.tsx";
-import { parseExtracted, settle } from "./stages.ts";
+import { diffDecorations, parseExtracted, settle, wordDiff } from "./stages.ts";
 
 const typed = {
 	text: "make it so retries never charge the card twice",
@@ -58,4 +58,21 @@ test("a picked reading settles its own ambiguity as the author's choice", () => 
 		identifiers: [],
 		corrections: [],
 	});
+});
+
+test("a word diff marks what the rewrite removed and added, at offsets into the rewrite", () => {
+	const runs = wordDiff("please fix the bugg now", "fix the bug now");
+
+	expect(runs).toEqual([
+		{ kind: "removed", text: "please " },
+		{ kind: "same", text: "fix the " },
+		{ kind: "removed", text: "bugg" },
+		{ kind: "added", text: "bug" },
+		{ kind: "same", text: " now" },
+	]);
+	expect(diffDecorations(runs)).toEqual([
+		{ start: 0, end: 0, virtualText: "please ", color: "diffRemovedWord", strikethrough: true },
+		{ start: 8, end: 8, virtualText: "bugg", color: "diffRemovedWord", strikethrough: true },
+		{ start: 8, end: 11, color: "diffAddedWord" },
+	]);
 });
