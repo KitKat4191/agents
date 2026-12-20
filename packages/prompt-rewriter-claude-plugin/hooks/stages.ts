@@ -11,16 +11,12 @@ export function rewritePrompt(text: string, references: Extracted): string {
 	return `${REWRITE}\n\n<references>\n${JSON.stringify(references, null, 2)}\n</references>\n\n<prompt>\n${text}\n</prompt>`;
 }
 
-function lastElement(reply: string, name: string): string | undefined {
-	const end = reply.lastIndexOf(`</${name}>`);
-	const start = reply.lastIndexOf(`<${name}>`, end);
+export function parseRewrite(reply: string): string | undefined {
+	const end = reply.lastIndexOf("</rewrite>");
+	const start = reply.lastIndexOf("<rewrite>", end);
 	if (end === -1 || start === -1) return undefined;
 
-	return reply.slice(start + name.length + 2, end).trim();
-}
-
-export function parseRewrite(reply: string): string | undefined {
-	const text = lastElement(reply, "rewrite");
+	const text = reply.slice(start + "<rewrite>".length, end).trim();
 
 	return text === "" ? undefined : text;
 }
