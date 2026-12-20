@@ -17,8 +17,8 @@ type Stages = { entities?: Stage; rewrite: Stage };
 type Timed = Rewrite & { stages: Stages };
 type Taken = { id: string; rewrite: string };
 type Draft = {
-	extraction?: Entity[];
-	isRefreshing: boolean;
+	extraction?: { text: string; entities: Entity[] };
+	refresh?: AbortController;
 	previous?: { prompt: string; rewrite: string };
 	stop: AbortController;
 };
@@ -32,7 +32,7 @@ const recentRewrites = new Map<string, Taken>();
 let draft = startDraft();
 
 function startDraft(): Draft {
-	return { isRefreshing: false, stop: new AbortController() };
+	return { stop: new AbortController() };
 }
 
 export function isWorthSuggesting(draft: string): boolean {
@@ -317,24 +317,25 @@ async function rewrite(
 	if (extraction === undefined) {
 		const fresh = await extract($, text, signal);
 		if (fresh === undefined) return undefined;
-		({ entities: extraction, stage: entitiesStage } = fresh);
+		entitiesStage = fresh.stage;
+		extraction = { text, entities: fresh.entities };
 		current.extraction = extraction;
-	} else if (!current.isRefreshing) {
-		current.isRefreshing = true;
-		const used = extraction;
-		void extract($, text, current.stop.signal)
+	} else if (extraction.text !== text) {
+		current.refresh?.abort();
+		const refresh = new AbortController();
+		current.refresh = refresh;
+		current.stop.signal.addEventListener("abort", () => refresh.abort());
+		const used = extraction.entities;
+		void extract($, text, refresh.signal)
 			.then(async (fresh) => {
-				if (fresh === undefined) return;
-				current.extraction = fresh.entities;
+				if (fresh === undefined || refresh.signal.aborted) return;
+				current.extraction = { text, entities: fresh.entities };
 				if (findsSomethingNew(used, fresh.entities)) await resuggest($, text);
 			})
-			.catch(() => {})
-			.finally(() => {
-				current.isRefreshing = false;
-			});
+			.catch(() => {});
 	}
 
-	const entities = extraction;
+	const entities = extraction.entities;
 	$.ui.log(`Extract: ${JSON.stringify(entities)}`, { to: "debug" });
 
 	const previous = current.previous?.prompt === text ? undefined : current.previous;
