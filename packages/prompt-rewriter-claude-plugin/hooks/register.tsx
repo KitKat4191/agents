@@ -37,7 +37,7 @@ export const register: Register = (on) => {
 	on("session.start", async ($, e, next) => {
 		await $.command.register({
 			name: "rewriter",
-			description: "Prompt rewriter: context (default), replace or off",
+			description: "Prompt rewriter: context (default), replace or off; debug toggles showing stage 1's JSON",
 		});
 
 		return next(e);
@@ -47,11 +47,21 @@ export const register: Register = (on) => {
 		const asked = e.args.trim();
 
 		if (asked === "") {
-			return { text: `Prompt rewriter: ${parseMode(await $.store.get("mode"))}` };
+			const mode = parseMode(await $.store.get("mode"));
+			const debug = (await $.store.get("debug")) === true ? "on" : "off";
+
+			return { text: `Prompt rewriter: ${mode}, debug ${debug}` };
+		}
+
+		if (asked === "debug") {
+			const isShown = (await $.store.get("debug")) !== true;
+			await $.store.set("debug", isShown);
+
+			return { text: `Prompt rewriter: debug ${isShown ? "on" : "off"}` };
 		}
 
 		if (!MODES.some((mode) => mode === asked)) {
-			return { text: `Unknown mode "${asked}": use ${MODES.join(", ")}` };
+			return { text: `Unknown option "${asked}": use ${MODES.join(", ")} or debug` };
 		}
 
 		await $.store.set("mode", asked);
@@ -67,7 +77,8 @@ export const register: Register = (on) => {
 		}
 
 		$.ui.status("Rewriting prompt…");
-		const result = await rewrite($, e.text).catch((error: unknown) => {
+		const isDebugShown = (await $.store.get("debug")) === true;
+		const result = await rewrite($, e.text, isDebugShown).catch((error: unknown) => {
 			$.ui.log(`Rewrite failed (${String(error)})`);
 
 			return undefined;
@@ -150,7 +161,9 @@ async function rateRewrite($: EngineInterface, id: string, rating: Rating): Prom
 async function rewrite(
 	$: EngineInterface,
 	text: string,
+	isDebugShown: boolean,
 ): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
+	const to = isDebugShown ? "transcript" : "debug";
 	const stop = new AbortController();
 	void $.clock.sleep(STAGE_TIMEOUT_MS, { signal: stop.signal }).then(
 		() => stop.abort(),
@@ -170,7 +183,7 @@ async function rewrite(
 
 	const parsed = extracted.isAnswered ? parseExtracted(extracted.text) : undefined;
 	if (extracted.isAnswered && parsed === undefined) {
-		$.ui.log(`References unreadable:\n${extracted.text}`, { to: "debug" });
+		$.ui.log(`Extract unreadable: ${extracted.text}`, { to });
 	}
 	let references = parsed ?? NOTHING_EXTRACTED;
 
@@ -187,7 +200,7 @@ async function rewrite(
 		}
 	}
 	$.ui.status("Rewriting prompt…");
-	$.ui.log(`References:\n${JSON.stringify(references, null, 2)}`, { to: "debug" });
+	$.ui.log(`Extract: ${JSON.stringify(references)}`, { to });
 
 	const completedAt = await $.clock.now();
 	const rewritten = await $.model.complete({
