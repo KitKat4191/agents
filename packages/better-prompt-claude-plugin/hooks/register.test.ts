@@ -1,8 +1,8 @@
 import { expect, test } from "claude-code/testing";
 
-import { isAcceptKey, isWorthSuggesting } from "./register.tsx";
+import { isAcceptKey, isTextChange, isWorthSuggesting } from "./register.tsx";
 import { EXTRACTED, parse } from "./schema.ts";
-import { markup, settle } from "./stages.ts";
+import { markup, recall, remember, settle } from "./stages.ts";
 
 test("only a draft long enough to rewrite, and not a slash command, gets a suggestion", () => {
 	const cases = [
@@ -90,4 +90,28 @@ test("Tab, or the up or right arrow at the end of the draft, takes the suggestio
 	for (const [edit, expected] of cases) {
 		expect(isAcceptKey(edit)).toBe(expected);
 	}
+});
+
+test("a click or arrow that only moves the cursor is not a change to the draft", () => {
+	const cases = [
+		[{ start: 4, end: 4, inputText: "" }, false],
+		[{ start: 4, end: 4, inputText: "x" }, true],
+		[{ start: 3, end: 4, inputText: "" }, true],
+		[{ start: 0, end: 9, inputText: "pasted" }, true],
+	] as const;
+
+	for (const [edit, expected] of cases) {
+		expect(isTextChange(edit)).toBe(expected);
+	}
+});
+
+test("the rewrite cache drops the least recently used draft first", () => {
+	const cache = new Map<string, string>();
+	remember(cache, "first", "1", 2);
+	remember(cache, "second", "2", 2);
+	expect(recall(cache, "first")).toBe("1");
+	remember(cache, "third", "3", 2);
+
+	expect([...cache.keys()]).toEqual(["first", "third"]);
+	expect(recall(cache, "second")).toBe(undefined);
 });

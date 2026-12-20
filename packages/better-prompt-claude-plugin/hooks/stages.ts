@@ -18,6 +18,25 @@ export function settle(extracted: Extracted, ambiguity: Ambiguity, reading: stri
 	};
 }
 
+export function recall<V>(cache: Map<string, V>, key: string): V | undefined {
+	const value = cache.get(key);
+	if (value !== undefined) {
+		cache.delete(key);
+		cache.set(key, value);
+	}
+
+	return value;
+}
+
+export function remember<V>(cache: Map<string, V>, key: string, value: V, limit: number): void {
+	cache.delete(key);
+	cache.set(key, value);
+	for (const oldest of cache.keys()) {
+		if (cache.size <= limit) break;
+		cache.delete(oldest);
+	}
+}
+
 type TokenRun = { kind: "same" | "added" | "removed"; tokens: string[] };
 
 function tokenDiff(from: string[], to: string[]): TokenRun[] {

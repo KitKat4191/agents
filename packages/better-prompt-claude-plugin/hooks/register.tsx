@@ -4,12 +4,13 @@ import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register
 import type { Extracted, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
 import { EXTRACTED, REWRITTEN, parse } from "./schema.ts";
-import { NOTHING_EXTRACTED, extractPrompt, markup, settle } from "./stages.ts";
+import { NOTHING_EXTRACTED, extractPrompt, markup, recall, remember, settle } from "./stages.ts";
 
 const MIN_LENGTH = 12;
 const STAGE_TIMEOUT_MS = 30_000;
 const MAX_QUESTIONS = 1;
 const PAUSE_MS = 2_000;
+const CACHED_REWRITES = 32;
 
 type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffort };
 type Stages = { references?: Stage; rewrite: Stage };
@@ -20,6 +21,7 @@ const suggestion = atom({ plugin: "better-prompt", key: "suggestion" } as const,
 
 let typingGeneration = 0;
 let taken: Taken | undefined;
+const recentRewrites = new Map<string, Taken>();
 
 export function isWorthSuggesting(draft: string): boolean {
 	return draft.trim().length >= MIN_LENGTH && !draft.trimStart().startsWith("/");
@@ -30,6 +32,10 @@ export function isAcceptKey(edit: { key?: ClientKeyEvent; text: string; cursor: 
 	if (key === undefined || key.shift || key.ctrl || key.meta) return false;
 
 	return key.key === "tab" || ((key.key === "up" || key.key === "right") && edit.cursor === edit.text.length);
+}
+
+export function isTextChange(edit: { start: number; end: number; inputText: string }): boolean {
+	return edit.inputText !== "" || edit.start !== edit.end;
 }
 
 function isTyped(origin: { kind: string }): boolean {
@@ -48,6 +54,8 @@ export const register: Register = (on) => {
 		}
 
 		const result = await next(e);
+		if (!isTextChange(e)) return result;
+
 		const generation = ++typingGeneration;
 		if (!isTyped(e.origin)) return result;
 
@@ -121,14 +129,24 @@ function changeMarkup(Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"]
 }
 
 async function suggestAfterPause($: EngineInterface, generation: number): Promise<void> {
+	const draft = (await $.prompt.read()).text;
+	const cached = recall(recentRewrites, draft);
+	if (cached !== undefined) return offer($, generation, draft, cached);
+
 	await $.clock.sleep(PAUSE_MS);
 	if (generation !== typingGeneration) return;
 
 	const typed = (await $.prompt.read()).text;
 	if (!isWorthSuggesting(typed)) return;
 
-	const rewritten = await rewriteAndRecord($, typed);
-	if (rewritten === undefined || generation !== typingGeneration) return;
+	const rewritten = recall(recentRewrites, typed) ?? (await rewriteAndRecord($, typed));
+	if (rewritten === undefined) return;
+	remember(recentRewrites, typed, rewritten, CACHED_REWRITES);
+	await offer($, generation, typed, rewritten);
+}
+
+async function offer($: EngineInterface, generation: number, typed: string, rewritten: Taken): Promise<void> {
+	if (generation !== typingGeneration) return;
 	if ((await $.prompt.read()).text !== typed) return;
 	if (rewritten.rewrite.trim() === typed.trim()) return;
 
