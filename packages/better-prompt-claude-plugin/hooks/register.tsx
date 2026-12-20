@@ -89,7 +89,7 @@ export const register: Register = (on) => {
 		return (
 			<Box gap="sm">
 				{changeMarkup(Text, offered.typed, offered.rewrite)}
-				<Button key="accept" label="Accept →" onPress={accept} />
+				<Button key="accept" label="Accept" onPress={accept} />
 			</Box>
 		);
 	});
