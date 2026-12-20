@@ -10,6 +10,7 @@ import type {
 import type { Extracted, Rating, Rewrite } from "../types";
 import {
 	NOTHING_EXTRACTED,
+	parseRewrite,
 	diffDecorations,
 	extractPrompt,
 	parseExtracted,
@@ -433,10 +434,15 @@ async function rewrite(
 		timeoutMs: STAGE_TIMEOUT_MS,
 	});
 
-	if (!rewritten.isAnswered || rewritten.text.trim() === "") {
-		$.ui.log(
-			`No rewrite (${rewritten.isAnswered ? "empty-reply" : rewritten.reason})`,
-		);
+	if (!rewritten.isAnswered) {
+		$.ui.log(`No rewrite (${rewritten.reason})`);
+
+		return undefined;
+	}
+
+	const answer = parseRewrite(rewritten.text);
+	if (answer === undefined) {
+		$.ui.log(`No rewrite (unreadable reply: ${rewritten.text.slice(0, 200)})`);
 
 		return undefined;
 	}
@@ -450,7 +456,7 @@ async function rewrite(
 
 	return {
 		references,
-		text: rewritten.text.trim(),
+		text: answer,
 		stages: { references: referencesStage, rewrite: rewriteStage },
 	};
 }

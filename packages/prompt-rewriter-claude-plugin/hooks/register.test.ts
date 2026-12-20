@@ -1,7 +1,7 @@
 import { expect, test } from "claude-code/testing";
 
 import { isWorthRewriting } from "./register.tsx";
-import { diffDecorations, parseExtracted, settle, wordDiff } from "./stages.ts";
+import { diffDecorations, parseExtracted, parseRewrite, settle, wordDiff } from "./stages.ts";
 
 const typed = {
 	text: "make it so retries never charge the card twice",
@@ -75,4 +75,17 @@ test("a word diff marks what the rewrite removed and added, at offsets into the 
 		{ start: 8, end: 8, virtualText: "bugg", color: "diffRemovedWord", strikethrough: true },
 		{ start: 8, end: 11, color: "diffAddedWord" },
 	]);
+});
+
+test("only the last <rewrite> element of the reply is the rewrite", () => {
+	const cases: [string, string | undefined][] = [
+		["<rewrite>Fix the flaky test.</rewrite>", "Fix the flaky test."],
+		["<rewrite>Fix it.</rewrite>\n\nHmm, keep the author's word. Final:\n\n<rewrite>\n  Fix that.\n</rewrite>", "Fix that."],
+		["Here you go: <rewrite>Run it again.</rewrite> Hope that helps!", "Run it again."],
+		["Fix the flaky test.", undefined],
+		["<rewrite>  </rewrite>", undefined],
+		["<rewrite>unclosed", undefined],
+	];
+
+	for (const [reply, expected] of cases) expect(parseRewrite(reply)).toBe(expected);
 });

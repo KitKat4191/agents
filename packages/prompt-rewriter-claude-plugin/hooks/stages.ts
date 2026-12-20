@@ -11,6 +11,16 @@ export function rewritePrompt(text: string, references: Extracted): string {
 	return `${REWRITE}\n\n<references>\n${JSON.stringify(references, null, 2)}\n</references>\n\n<prompt>\n${text}\n</prompt>`;
 }
 
+export function parseRewrite(reply: string): string | undefined {
+	const end = reply.lastIndexOf("</rewrite>");
+	const start = reply.lastIndexOf("<rewrite>", end);
+	if (end === -1 || start === -1) return undefined;
+
+	const text = reply.slice(start + "<rewrite>".length, end).trim();
+
+	return text === "" ? undefined : text;
+}
+
 export function parseExtracted(reply: string): Extracted | undefined {
 	const start = reply.indexOf("{");
 	const end = reply.lastIndexOf("}");
