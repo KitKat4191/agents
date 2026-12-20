@@ -1,10 +1,10 @@
 import { atom, read, update } from "claude-code";
 import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register } from "claude-code";
 
-import type { Ambiguity, Extracted, Rating, Rewrite } from "../types";
+import type { Extracted, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
 import { EXTRACTED, parse } from "./schema.ts";
-import { NOTHING_EXTRACTED, applyPicks, continueWith, extractPrompt, findsSomethingNew, markup, partialMarkup, recall, remember } from "./stages.ts";
+import { NOTHING_EXTRACTED, continueWith, extractPrompt, findsSomethingNew, markup, partialMarkup, recall, remember } from "./stages.ts";
 import type { MarkupSegment } from "./stages.ts";
 
 const MIN_LENGTH = 12;
@@ -16,11 +16,9 @@ type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffo
 type Stages = { references?: Stage; rewrite: Stage };
 type Timed = Rewrite & { stages: Stages };
 type Taken = { id: string; rewrite: string };
-type Rewritten = Taken & { question: Ambiguity | null };
 type Draft = {
 	extraction?: Extracted;
 	isRefreshing: boolean;
-	picks: Map<string, string | null>;
 	previous?: { prompt: string; rewrite: string };
 	stop: AbortController;
 };
@@ -30,11 +28,11 @@ const suggestion = atom({ plugin: "better-prompt", key: "suggestion" } as const,
 let typingGeneration = 0;
 let running: AbortController | undefined;
 let taken: Taken | undefined;
-const recentRewrites = new Map<string, Rewritten>();
+const recentRewrites = new Map<string, Taken>();
 let draft = startDraft();
 
 function startDraft(): Draft {
-	return { isRefreshing: false, picks: new Map(), stop: new AbortController() };
+	return { isRefreshing: false, stop: new AbortController() };
 }
 
 export function isWorthSuggesting(draft: string): boolean {
@@ -118,29 +116,11 @@ export const register: Register = (on) => {
 			typingGeneration++;
 			await update($, suggestion, () => null);
 		};
-		const answer = (phrase: string, reading: string | null) => async () => {
-			if (isReady) await answerQuestion($, phrase, reading);
-		};
-		const row = (
+
+		return (
 			<Box gap="sm">
 				{changeMarkup(Text, segments, !isReady)}
 				<Button key="accept" label="Accept ↑" dimColor={!isReady} onPress={accept} />
-			</Box>
-		);
-		if (offered.question === null) return row;
-
-		const { phrase, readings } = offered.question;
-
-		return (
-			<Box flexDirection="column" gap="sm">
-				{row}
-				<Box gap="sm">
-					<Text dimColor>{`"${phrase}" means:`}</Text>
-					{readings.map((reading) => (
-						<Button key={`reading-${reading}`} label={reading} dimColor={!isReady} onPress={answer(phrase, reading)} />
-					))}
-					<Button key="skip" label="Leave it" dimColor onPress={answer(phrase, null)} />
-				</Box>
 			</Box>
 		);
 	});
@@ -192,14 +172,13 @@ async function suggestAfterPause($: EngineInterface, generation: number): Promis
 
 	const run = new AbortController();
 	running = run;
-	const showPartial = async (partial: string, question: Ambiguity | null) => {
+	const showPartial = async (partial: string) => {
 		if (generation !== typingGeneration) return;
 		await update($, suggestion, (shown) => ({
 			isComplete: false as const,
 			isStale: false,
 			typed,
 			rewrite: partial,
-			question,
 			run: generation,
 			earlier:
 				shown === null ? null
@@ -218,10 +197,10 @@ async function suggestAfterPause($: EngineInterface, generation: number): Promis
 	await offer($, generation, typed, rewritten);
 }
 
-async function offer($: EngineInterface, generation: number, typed: string, rewritten: Rewritten): Promise<void> {
+async function offer($: EngineInterface, generation: number, typed: string, rewritten: Taken): Promise<void> {
 	if (generation !== typingGeneration) return;
 	if ((await $.prompt.read()).text !== typed) return;
-	const isNoChange = rewritten.rewrite.trim() === typed.trim() && rewritten.question === null;
+	const isNoChange = rewritten.rewrite.trim() === typed.trim();
 	await update($, suggestion, () =>
 		isNoChange
 			? null
@@ -231,7 +210,6 @@ async function offer($: EngineInterface, generation: number, typed: string, rewr
 					id: rewritten.id,
 					typed,
 					rewrite: rewritten.rewrite,
-					question: rewritten.question,
 				},
 	);
 }
@@ -245,28 +223,12 @@ async function resuggest($: EngineInterface, typed: string): Promise<void> {
 	void suggestAfterPause($, generation);
 }
 
-async function answerQuestion($: EngineInterface, phrase: string, reading: string | null): Promise<void> {
-	draft.picks.set(phrase, reading);
-	const typed = (await $.prompt.read()).text;
-	recentRewrites.delete(typed);
-	if (reading === null) {
-		await update($, suggestion, (shown) => (shown === null ? null : { ...shown, question: null }));
-
-		return;
-	}
-
-	const generation = ++typingGeneration;
-	running?.abort();
-	await update($, suggestion, (shown) => (shown === null ? null : { ...shown, isStale: true, question: null }));
-	void suggestAfterPause($, generation);
-}
-
 async function rewriteAndRecord(
 	$: EngineInterface,
 	prompt: string,
 	signal: AbortSignal,
-	onPartial: (partial: string, question: Ambiguity | null) => Promise<void>,
-): Promise<Rewritten | undefined> {
+	onPartial: (partial: string) => Promise<void>,
+): Promise<Taken | undefined> {
 	$.ui.status("Rewriting prompt…");
 	const result = await rewrite($, prompt, signal, onPartial).catch((error: unknown) => {
 		$.ui.log(`Rewrite failed (${String(error)})`);
@@ -277,7 +239,7 @@ async function rewriteAndRecord(
 
 	if (result === undefined) return undefined;
 
-	const { references, question, text, stages } = result;
+	const { references, text, stages } = result;
 	$.ui.log(`Rewrite: ${text}`, { to: "debug" });
 	const record: Timed = {
 		id: `${await $.session.id()}-${await $.clock.now()}`,
@@ -289,7 +251,7 @@ async function rewriteAndRecord(
 	};
 	await save($, record).catch((error: unknown) => $.ui.log(`Rewrite not saved (${String(error)})`));
 
-	return { id: record.id, rewrite: text, question };
+	return { id: record.id, rewrite: text };
 }
 
 async function recordPath($: EngineInterface, id: string): Promise<string> {
@@ -347,8 +309,8 @@ async function rewrite(
 	$: EngineInterface,
 	text: string,
 	signal: AbortSignal,
-	onPartial: (partial: string, question: Ambiguity | null) => Promise<void>,
-): Promise<{ references: Extracted; question: Ambiguity | null; text: string; stages: Stages } | undefined> {
+	onPartial: (partial: string) => Promise<void>,
+): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
 	const current = draft;
 	let referencesStage: Stage | undefined;
 	let extraction = current.extraction;
@@ -372,8 +334,7 @@ async function rewrite(
 			});
 	}
 
-	const references = applyPicks(extraction, current.picks);
-	const question = references.ambiguities.find((ambiguity) => !current.picks.has(ambiguity.phrase)) ?? null;
+	const references = extraction;
 	$.ui.log(`Extract: ${JSON.stringify(references)}`, { to: "debug" });
 
 	const previous = current.previous?.prompt === text ? undefined : current.previous;
@@ -388,7 +349,7 @@ async function rewrite(
 	let shown = "";
 	for await (const { text: piece } of stream) {
 		shown += piece;
-		await onPartial(shown.trimStart(), question);
+		await onPartial(shown.trimStart());
 	}
 	const rewritten = await stream.result;
 	if (signal.aborted) return undefined;
@@ -410,7 +371,6 @@ async function rewrite(
 
 	return {
 		references,
-		question,
 		text: answer,
 		stages: {
 			references: referencesStage,

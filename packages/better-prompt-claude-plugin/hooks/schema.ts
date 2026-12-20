@@ -35,7 +35,6 @@ export const EXTRACTED = {
 					refersTo: text,
 					relation: text,
 					isOutsideConversation: { const: true },
-					isAuthorsChoice: { const: true },
 				},
 				required: ["phrase", "refersTo"],
 				additionalProperties: false,

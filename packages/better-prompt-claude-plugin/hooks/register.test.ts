@@ -2,7 +2,7 @@ import { expect, test } from "claude-code/testing";
 
 import { isAcceptKey, isTextChange, isWorthSuggesting } from "./register.tsx";
 import { EXTRACTED, parse } from "./schema.ts";
-import { applyPicks, continueWith, findsSomethingNew, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
+import { continueWith, findsSomethingNew, markup, partialMarkup, recall, remember } from "./stages.ts";
 
 test("only a draft long enough to rewrite, and not a slash command, gets a suggestion", () => {
 	const cases = [
@@ -30,7 +30,7 @@ test("stage 1's reply is read only when it matches the extract schema whole", ()
 		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": [{"meant": "find"}]}', undefined],
 		['{"references": [], "ambiguities": [{"phrase": "it", "readings": ["only one"]}], "identifiers": [], "corrections": []}', undefined],
 		['{"references": [], "ambiguities": [{"phrase": "it", "readings": ["a", "b", "c", "d", "e"]}], "identifiers": [], "corrections": []}', undefined],
-		['{"references": [{"phrase": "it", "refersTo": "x", "isAuthorsChoice": false}], "ambiguities": [], "identifiers": [], "corrections": []}', undefined],
+		['{"references": [{"phrase": "it", "refersTo": "x", "isOutsideConversation": false}], "ambiguities": [], "identifiers": [], "corrections": []}', undefined],
 		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": [], "summary": "x"}', undefined],
 		["References: none", undefined],
 	] as const;
@@ -38,19 +38,6 @@ test("stage 1's reply is read only when it matches the extract schema whole", ()
 	for (const [reply, expected] of cases) {
 		expect(parse(EXTRACTED, reply)).toEqual(expected);
 	}
-});
-
-test("a picked reading settles its own ambiguity as the author's choice", () => {
-	const first = { phrase: "it", readings: ["the prompts", "the code"] };
-	const second = { phrase: "that", readings: ["the old one", "the new one"] };
-	const extracted = { references: [], ambiguities: [first, second], identifiers: [], corrections: [] };
-
-	expect(settle(extracted, first, "the code")).toEqual({
-		references: [{ phrase: "it", refersTo: "the code", isAuthorsChoice: true }],
-		ambiguities: [second],
-		identifiers: [],
-		corrections: [],
-	});
 });
 
 test("markup groups an edit into whole phrases, absorbing a match no longer than the edits around it", () => {
@@ -126,19 +113,6 @@ test("a rewrite still being written strikes nothing it hasn't reached yet", () =
 		{ gap: "", kind: "changed", removed: "please", added: "" },
 		{ gap: " ", kind: "same", text: "fix the" },
 	]);
-});
-
-test("a refreshed extraction keeps the readings already picked, and leaves skipped ones open", () => {
-	const picked = { phrase: "the bucket", readings: ["logs bucket", "backups bucket"] };
-	const skipped = { phrase: "that one", readings: ["the PR", "the issue"] };
-	const refreshed = { references: [], ambiguities: [picked, skipped], identifiers: [], corrections: [] };
-
-	expect(applyPicks(refreshed, new Map([["the bucket", "logs bucket"], ["that one", null]]))).toEqual({
-		references: [{ phrase: "the bucket", refersTo: "logs bucket", isAuthorsChoice: true }],
-		ambiguities: [skipped],
-		identifiers: [],
-		corrections: [],
-	});
 });
 
 test("a rewrite still streaming borrows the rest of the earlier suggestion, from the next word on", () => {
