@@ -89,7 +89,7 @@ export const register: Register = (on) => {
 
 		$.ui.status("Rewriting prompt…");
 		const result = await rewrite($, e.text).catch((error: unknown) => {
-			$.ui.log(`Prompt rewriter: failed (${String(error)})`);
+			$.ui.log(`Rewrite failed (${String(error)})`);
 
 			return undefined;
 		});
@@ -100,7 +100,7 @@ export const register: Register = (on) => {
 		}
 
 		const { references, text } = result;
-		$.ui.log(`Rewritten: ${text}`);
+		$.ui.log(`Rewrite: ${text}`);
 		const record: Rewrite = {
 			id: `${await $.session.id()}-${await $.clock.now()}`,
 			at: new Date(await $.clock.now()).toISOString(),
@@ -109,7 +109,7 @@ export const register: Register = (on) => {
 			rewrite: text,
 		};
 		await save($, record).catch((error: unknown) =>
-			$.ui.log(`Prompt rewriter: not logged (${String(error)})`),
+			$.ui.log(`Rewrite not saved (${String(error)})`),
 		);
 		await update($, unrated, () => ({ id: record.id, rewrite: text }));
 
@@ -180,7 +180,7 @@ async function rewrite(
 	stop.abort();
 
 	if (!extracted.isAnswered && extracted.reason !== "nothing-to-fork") {
-		$.ui.log(`Prompt rewriter: references skipped (${extracted.reason})`);
+		$.ui.log(`References skipped (${extracted.reason})`);
 	}
 
 	let references = extracted.isAnswered ? extracted.text.trim() : "none";
@@ -198,7 +198,7 @@ async function rewrite(
 		}
 	}
 	$.ui.status("Rewriting prompt…");
-	$.ui.log(`Prompt rewriter references:\n${references}`);
+	$.ui.log(`References:\n${references}`, { to: "debug" });
 
 	const rewritten = await $.model.complete({
 		model: await $.session.model(),
@@ -208,7 +208,7 @@ async function rewrite(
 
 	if (!rewritten.isAnswered || rewritten.text.trim() === "") {
 		$.ui.log(
-			`Prompt rewriter: no rewrite (${rewritten.isAnswered ? "empty-reply" : rewritten.reason})`,
+			`No rewrite (${rewritten.isAnswered ? "empty-reply" : rewritten.reason})`,
 		);
 
 		return undefined;
