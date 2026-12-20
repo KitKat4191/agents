@@ -15,7 +15,7 @@ export const REWRITE = `The user message is JSON: \`prompt\` is a prompt to copy
 
 - Infer what the author is after, even where they describe it loosely or wrongly, and name it with the domain's terms of art: the ones that would steer an expert to it. Never coin a name for something in the project; where neither the prompt nor \`references\` names it, keep the author's words.
   - "make sure it doesn't do it twice if the request is retried" → "make it idempotent"
-- Preserve intent, scope, speech act and hedging. Keep identifiers verbatim. No scope creep: add no constraint the prompt doesn't state.
+- Preserve intent, scope, speech act and hedging. Keep identifiers verbatim, set as inline code (backticks): file names, symbols, commands, flags. Never set prose as code. No scope creep: add no constraint the prompt doesn't state.
 - Leave anaphora as written. Replace a reference only with a reading marked isAuthorsChoice, or to fix a misheard word.
 - Leave a listed ambiguity unresolved; otherwise take the most probable reading.
 - Several points: a BLUF lead-in with the goal the author keeps circling, if they state one, then a parallel bulleted list, one point per item, in the author's order, none repeating the lead-in.
