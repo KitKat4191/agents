@@ -12,11 +12,27 @@ export function rewritePrompt(text: string, references: Extracted): string {
 }
 
 export function parseRewrite(reply: string): string | undefined {
-	const end = reply.lastIndexOf("</rewrite>");
-	const start = reply.lastIndexOf("<rewrite>", end);
-	if (end === -1 || start === -1) return undefined;
+	const OPEN = "<rewrite>";
+	const CLOSE = "</rewrite>";
+	let depth = 0;
+	let start = -1;
+	let last: string | undefined;
 
-	const text = reply.slice(start + "<rewrite>".length, end).trim();
+	for (let index = 0; index < reply.length; ) {
+		if (reply.startsWith(OPEN, index)) {
+			if (depth === 0) start = index + OPEN.length;
+			depth++;
+			index += OPEN.length;
+		} else if (reply.startsWith(CLOSE, index) && depth > 0) {
+			depth--;
+			if (depth === 0) last = reply.slice(start, index);
+			index += CLOSE.length;
+		} else {
+			index++;
+		}
+	}
+
+	const text = last?.trim();
 
 	return text === "" ? undefined : text;
 }

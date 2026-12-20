@@ -77,7 +77,7 @@ test("a word diff marks what the rewrite removed and added, at offsets into the 
 	]);
 });
 
-test("only the last <rewrite> element of the reply is the rewrite", () => {
+test("only the last top-level <rewrite> element of the reply is the rewrite", () => {
 	const cases: [string, string | undefined][] = [
 		["<rewrite>Fix the flaky test.</rewrite>", "Fix the flaky test."],
 		["<rewrite>Fix it.</rewrite>\n\nHmm, keep the author's word. Final:\n\n<rewrite>\n  Fix that.\n</rewrite>", "Fix that."],
@@ -85,6 +85,8 @@ test("only the last <rewrite> element of the reply is the rewrite", () => {
 		["Fix the flaky test.", undefined],
 		["<rewrite>  </rewrite>", undefined],
 		["<rewrite>unclosed", undefined],
+		["<rewrite>\nAnswer inside one <rewrite></rewrite> element.\n</rewrite>", "Answer inside one <rewrite></rewrite> element."],
+		["<rewrite>draft</rewrite> Final: <rewrite>Wrap it in <rewrite></rewrite>.</rewrite>", "Wrap it in <rewrite></rewrite>."],
 	];
 
 	for (const [reply, expected] of cases) expect(parseRewrite(reply)).toBe(expected);
