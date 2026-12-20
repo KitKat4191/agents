@@ -90,10 +90,12 @@ export const register: Register = (on) => {
 		if (offered === null) return next(e);
 
 		const { Box, Button, Text } = $.ui.resolve(e);
-		if (offered.isStale) return <Text dimColor>{offered.rewrite}</Text>;
-		if (!offered.isComplete) return changeMarkup(Text, partialMarkup(offered.typed, offered.rewrite));
-
+		const isReady = offered.isComplete && !offered.isStale;
+		const segments = offered.isComplete
+			? markup(offered.typed, offered.rewrite)
+			: partialMarkup(offered.typed, offered.rewrite);
 		const accept = async () => {
+			if (!offered.isComplete || offered.isStale) return;
 			const filled = await $.prompt.fill({ text: offered.rewrite, mode: "replace" });
 			if (!filled.isFilled) return;
 			taken = { id: offered.id, rewrite: offered.rewrite };
@@ -103,29 +105,33 @@ export const register: Register = (on) => {
 
 		return (
 			<Box gap="sm">
-				{changeMarkup(Text, markup(offered.typed, offered.rewrite))}
-				<Button key="accept" label="Accept ↑" onPress={accept} />
+				{changeMarkup(Text, segments, offered.isStale)}
+				<Button key="accept" label="Accept ↑" dimColor={!isReady} onPress={accept} />
 			</Box>
 		);
 	});
 };
 
-function changeMarkup(Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"], segments: MarkupSegment[]) {
+function changeMarkup(
+	Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"],
+	segments: MarkupSegment[],
+	isDim: boolean,
+) {
 	return (
-		<Text>
+		<Text dimColor={isDim}>
 			{segments.flatMap((segment, index) => [
 				segment.gap,
 				...(segment.kind === "same"
-					? [<Text key={`same-${index}`}>{segment.text}</Text>]
+					? [<Text key={`same-${index}`} dimColor={isDim}>{segment.text}</Text>]
 					: [
 							segment.removed === "" ? "" : (
-								<Text key={`removed-${index}`} color="error" strikethrough>
+								<Text key={`removed-${index}`} color="error" strikethrough dimColor={isDim}>
 									{segment.removed}
 								</Text>
 							),
 							segment.removed !== "" && segment.added !== "" ? " " : "",
 							segment.added === "" ? "" : (
-								<Text key={`added-${index}`} backgroundColor="diffAddedDimmed">
+								<Text key={`added-${index}`} backgroundColor="diffAddedDimmed" dimColor={isDim}>
 									{segment.added}
 								</Text>
 							),
