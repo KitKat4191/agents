@@ -1,0 +1,12 @@
+{
+	"name": "prompt-rewriter-claude-plugin",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"test": "CLAUDE_CODE_ENABLE_FUNCTION_HOOKS=1 claude plugin test .",
+		"typecheck": "tsc -p hooks/tsconfig.json"
+	},
+	"devDependencies": {
+		"typescript": "7.0.2"
+	}
+}

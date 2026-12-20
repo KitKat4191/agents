@@ -1,0 +1,4 @@
+{
+	"description": "Rewrites each typed prompt in two stages, asks about a phrase with two readings, and logs each rewrite with a rating row above the prompt",
+	"modules": ["./register.tsx"]
+}

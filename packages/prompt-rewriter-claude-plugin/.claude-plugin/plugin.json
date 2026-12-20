@@ -1,0 +1,11 @@
+{
+	"$schema": "https://schemastore.org/claude-code-plugin-manifest.json",
+	"name": "prompt-rewriter",
+	"version": "0.2.0",
+	"description": "Rewrites each prompt you send into its domain's precise terms: references resolved from this session, the rewrite made fresh",
+	"author": {
+		"name": "Aries Clark",
+		"email": "me@ariesclark.com"
+	},
+	"types": "./types/index.d.ts"
+}
