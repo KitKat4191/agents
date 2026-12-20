@@ -47,7 +47,7 @@ function isTyped(origin: { kind: string }): boolean {
 export const register: Register = (on) => {
 	on("prompt.edit", async ($, e, next) => {
 		const offered = await read($, suggestion);
-		if (offered?.isComplete && isTyped(e.origin) && isAcceptKey(e)) {
+		if (offered?.isComplete && !offered.isStale && isTyped(e.origin) && isAcceptKey(e)) {
 			taken = { id: offered.id, rewrite: offered.rewrite };
 			typingGeneration++;
 			await update($, suggestion, () => null);
@@ -62,7 +62,7 @@ export const register: Register = (on) => {
 		running?.abort();
 		if (!isTyped(e.origin)) return result;
 
-		await update($, suggestion, () => null);
+		await update($, suggestion, (shown) => (shown === null ? null : { ...shown, isStale: true }));
 		void suggestAfterPause($, generation);
 
 		return result;
@@ -90,6 +90,7 @@ export const register: Register = (on) => {
 		if (offered === null) return next(e);
 
 		const { Box, Button, Text } = $.ui.resolve(e);
+		if (offered.isStale) return <Text dimColor>{offered.rewrite}</Text>;
 		if (!offered.isComplete) return changeMarkup(Text, partialMarkup(offered.typed, offered.rewrite));
 
 		const accept = async () => {
@@ -143,13 +144,17 @@ async function suggestAfterPause($: EngineInterface, generation: number): Promis
 	if (generation !== typingGeneration) return;
 
 	const typed = (await $.prompt.read()).text;
-	if (!isWorthSuggesting(typed)) return;
+	if (!isWorthSuggesting(typed)) {
+		await update($, suggestion, () => null);
+
+		return;
+	}
 
 	const run = new AbortController();
 	running = run;
 	const showPartial = async (partial: string) => {
 		if (generation !== typingGeneration) return;
-		await update($, suggestion, () => ({ isComplete: false as const, typed, rewrite: partial }));
+		await update($, suggestion, () => ({ isComplete: false as const, isStale: false, typed, rewrite: partial }));
 	};
 	const rewritten = recall(recentRewrites, typed) ?? (await rewriteAndRecord($, typed, run.signal, showPartial));
 	if (rewritten === undefined) {
@@ -166,7 +171,7 @@ async function offer($: EngineInterface, generation: number, typed: string, rewr
 	if ((await $.prompt.read()).text !== typed) return;
 	const isNoChange = rewritten.rewrite.trim() === typed.trim();
 	await update($, suggestion, () =>
-		isNoChange ? null : { isComplete: true as const, id: rewritten.id, typed, rewrite: rewritten.rewrite },
+		isNoChange ? null : { isComplete: true as const, isStale: false, id: rewritten.id, typed, rewrite: rewritten.rewrite },
 	);
 }
 
