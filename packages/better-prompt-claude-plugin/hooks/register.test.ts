@@ -2,7 +2,7 @@ import { expect, test } from "claude-code/testing";
 
 import { isAcceptKey, isTextChange, isWorthSuggesting } from "./register.tsx";
 import { EXTRACTED, parse } from "./schema.ts";
-import { applyPicks, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
+import { applyPicks, continueWith, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
 
 test("only a draft long enough to rewrite, and not a slash command, gets a suggestion", () => {
 	const cases = [
@@ -139,4 +139,11 @@ test("a refreshed extraction keeps the readings already picked, and leaves skipp
 		identifiers: [],
 		corrections: [],
 	});
+});
+
+test("a rewrite still streaming borrows the rest of the earlier suggestion, from the next word on", () => {
+	expect(continueWith("Fix the flaky", "Fix the flaky test in CI.")).toBe("Fix the flaky test in CI.");
+	expect(continueWith("Fix the fla", "Fix the flaky test in CI.")).toBe("Fix the fla test in CI.");
+	expect(continueWith("Fix the flaky test in CI, please.", "Fix the flaky test.")).toBe("Fix the flaky test in CI, please.");
+	expect(continueWith("Fix", null)).toBe("Fix");
 });

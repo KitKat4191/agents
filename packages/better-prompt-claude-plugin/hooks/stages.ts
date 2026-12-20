@@ -156,3 +156,10 @@ export function partialMarkup(before: string, partialAfter: string): MarkupSegme
 
 	return [...segments.slice(0, -1), { ...last, removed: "" }];
 }
+
+export function continueWith(partial: string, earlier: string | null): string {
+	if (earlier === null || partial.length >= earlier.length) return partial;
+	const boundary = earlier.slice(partial.length).search(/\s/);
+
+	return boundary === -1 ? partial : partial + earlier.slice(partial.length + boundary);
+}

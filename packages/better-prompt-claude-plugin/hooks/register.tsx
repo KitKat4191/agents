@@ -4,7 +4,7 @@ import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register
 import type { Extracted, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
 import { EXTRACTED, parse } from "./schema.ts";
-import { NOTHING_EXTRACTED, applyPicks, extractPrompt, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
+import { NOTHING_EXTRACTED, applyPicks, continueWith, extractPrompt, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
 import type { MarkupSegment } from "./stages.ts";
 
 const MIN_LENGTH = 12;
@@ -107,7 +107,9 @@ export const register: Register = (on) => {
 		const isReady = offered.isComplete && !offered.isStale;
 		const segments = offered.isComplete
 			? markup(offered.typed, offered.rewrite)
-			: partialMarkup(offered.typed, offered.rewrite);
+			: offered.earlier === null
+				? partialMarkup(offered.typed, offered.rewrite)
+				: markup(offered.typed, continueWith(offered.rewrite, offered.earlier));
 		const accept = async () => {
 			if (!offered.isComplete || offered.isStale) return;
 			const filled = await $.prompt.fill({ text: offered.rewrite, mode: "replace" });
@@ -119,7 +121,7 @@ export const register: Register = (on) => {
 
 		return (
 			<Box gap="sm">
-				{changeMarkup(Text, segments, offered.isStale)}
+				{changeMarkup(Text, segments, !isReady)}
 				<Button key="accept" label="Accept ↑" dimColor={!isReady} onPress={accept} />
 			</Box>
 		);
@@ -174,7 +176,18 @@ async function suggestAfterPause($: EngineInterface, generation: number): Promis
 	running = run;
 	const showPartial = async (partial: string) => {
 		if (generation !== typingGeneration) return;
-		await update($, suggestion, () => ({ isComplete: false as const, isStale: false, typed, rewrite: partial }));
+		await update($, suggestion, (shown) => ({
+			isComplete: false as const,
+			isStale: false,
+			typed,
+			rewrite: partial,
+			run: generation,
+			earlier:
+				shown === null ? null
+				: shown.isComplete ? shown.rewrite
+				: shown.run === generation ? shown.earlier
+				: (shown.earlier ?? shown.rewrite),
+		}));
 	};
 	const rewritten = recall(recentRewrites, typed) ?? (await rewriteAndRecord($, typed, run.signal, showPartial));
 	if (rewritten === undefined) {
