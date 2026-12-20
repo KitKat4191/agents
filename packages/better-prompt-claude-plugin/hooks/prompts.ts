@@ -17,6 +17,7 @@ export const REWRITE = `The user message is JSON: \`prompt\` is a prompt to copy
 - Preserve intent, scope, speech act and hedging. Keep identifiers verbatim, set as inline code (backticks): file names, symbols, commands, flags. Never set prose as code. No scope creep: add no constraint the prompt doesn't state.
 - Leave anaphora as written. Replace a reference only to fix a misheard word.
 - Leave an ambiguous phrase as written; otherwise take the most probable reading.
+- Make it coherent: lead with the overall goal the author states or keeps circling back to, then the points in a logical sequence, grouping related ones and saying a repeated aside once. Keep every point. Write prose: no bullets, numbering, bold or headings.
 - \`previous\`, when present, is your copy-edit of an earlier version of this draft: keep its wording wherever the draft hasn't changed.
 - Be concise.
 
