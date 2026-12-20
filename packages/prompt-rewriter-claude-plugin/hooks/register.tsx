@@ -12,6 +12,7 @@ import {
 	NOTHING_EXTRACTED,
 	parseRewrite,
 	diffDecorations,
+	markup,
 	extractPrompt,
 	parseExtracted,
 	rewritePrompt,
@@ -237,21 +238,33 @@ export const register: Register = (on) => {
 						onSubmit={send}
 					/>
 					<Text>
-						{wordDiff(reviewing.typed, reviewing.rewrite).map((run, index) =>
-							run.kind === "same" ? (
-								<Text key={`run-${index}`} dimColor>
-									{run.text}
-								</Text>
-							) : run.kind === "removed" ? (
-								<Text key={`run-${index}`} color="error" strikethrough>
-									{run.text}
-								</Text>
-							) : (
-								<Text key={`run-${index}`} backgroundColor="diffAdded">
-									{run.text}
-								</Text>
-							),
-						)}
+						{markup(reviewing.typed, reviewing.rewrite).flatMap((segment, index) => {
+							if (segment.kind === "same") return [<Text key={`same-${index}`}>{segment.text}</Text>];
+
+							const removed = segment.removed.trim();
+							const added = segment.added.trim();
+							const edges = added === "" ? segment.removed : segment.added;
+
+							return [
+								edges.slice(0, edges.length - edges.trimStart().length),
+								...(removed === ""
+									? []
+									: [
+											<Text key={`removed-${index}`} color="error" strikethrough>
+												{removed}
+											</Text>,
+										]),
+								removed !== "" && added !== "" ? " " : "",
+								...(added === ""
+									? []
+									: [
+											<Text key={`added-${index}`} backgroundColor="diffAddedDimmed">
+												{added}
+											</Text>,
+										]),
+								edges.slice(edges.trimEnd().length),
+							].filter((part) => part !== "");
+						})}
 					</Text>
 				</Box>
 			);

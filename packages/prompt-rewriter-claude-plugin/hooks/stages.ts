@@ -100,8 +100,9 @@ function parseCorrection(item: unknown): Correction | undefined {
 export type DiffRun = { kind: "same" | "added" | "removed"; text: string };
 
 export function wordDiff(before: string, after: string): DiffRun[] {
-	const from = before.split(/(\s+)/).filter((token) => token !== "");
-	const to = after.split(/(\s+)/).filter((token) => token !== "");
+	const tokens = (text: string) => text.split(/(\s+|[.,!?;:"()]+)/).filter((token) => token !== "");
+	const from = tokens(before);
+	const to = tokens(after);
 	const common = Array.from({ length: from.length + 1 }, () => new Array<number>(to.length + 1).fill(0));
 	for (let i = from.length - 1; i >= 0; i--) {
 		for (let j = to.length - 1; j >= 0; j--) {
@@ -152,4 +153,44 @@ export function diffDecorations(runs: DiffRun[]): DiffDecoration[] {
 
 		return run.kind === "added" ? [{ start, end: offset, color: "diffAddedWord" }] : [];
 	});
+}
+
+export type MarkupSegment = { kind: "same"; text: string } | { kind: "changed"; removed: string; added: string };
+
+
+export function markup(before: string, after: string): MarkupSegment[] {
+	const segments: MarkupSegment[] = [];
+	for (const run of wordDiff(before, after)) {
+		const last = segments.at(-1);
+		if (run.kind === "same") {
+			segments.push({ kind: "same", text: run.text });
+		} else if (last?.kind === "changed") {
+			if (run.kind === "removed") last.removed += run.text;
+			else last.added += run.text;
+		} else {
+			segments.push({ kind: "changed", removed: run.kind === "removed" ? run.text : "", added: run.kind === "added" ? run.text : "" });
+		}
+	}
+
+	const words = (text: string) => text.split(/\s+/).filter((word) => word !== "").length;
+	const size = (segment: MarkupSegment) =>
+		segment.kind === "changed" ? Math.max(words(segment.removed), words(segment.added)) : 0;
+	for (let index = 1; index < segments.length - 1; index++) {
+		const [previous, current, following] = [segments[index - 1]!, segments[index]!, segments[index + 1]!];
+		if (
+			current.kind === "same" &&
+			previous.kind === "changed" &&
+			following.kind === "changed" &&
+			words(current.text) <= Math.min(size(previous), size(following))
+		) {
+			segments.splice(index - 1, 3, {
+				kind: "changed",
+				removed: previous.removed + current.text + following.removed,
+				added: previous.added + current.text + following.added,
+			});
+			index = Math.max(0, index - 2);
+		}
+	}
+
+	return segments;
 }

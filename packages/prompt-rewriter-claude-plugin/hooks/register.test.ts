@@ -1,7 +1,7 @@
 import { expect, test } from "claude-code/testing";
 
 import { isWorthRewriting } from "./register.tsx";
-import { diffDecorations, parseExtracted, parseRewrite, settle, wordDiff } from "./stages.ts";
+import { diffDecorations, markup, parseExtracted, parseRewrite, settle, wordDiff } from "./stages.ts";
 
 const typed = {
 	text: "make it so retries never charge the card twice",
@@ -88,4 +88,17 @@ test("only the last <rewrite> element of the reply is the rewrite", () => {
 	];
 
 	for (const [reply, expected] of cases) expect(parseRewrite(reply)).toBe(expected);
+});
+
+test("markup groups an edit into whole phrases, absorbing a match no longer than the edits around it", () => {
+	expect(markup("please fix the bugg now", "fix the bug now")).toEqual([
+		{ kind: "changed", removed: "please ", added: "" },
+		{ kind: "same", text: "fix the " },
+		{ kind: "changed", removed: "bugg", added: "bug" },
+		{ kind: "same", text: " now" },
+	]);
+	expect(markup("the cat sat on the mat today", "a dog sat by a rug today")).toEqual([
+		{ kind: "changed", removed: "the cat sat on the mat", added: "a dog sat by a rug" },
+		{ kind: "same", text: " today" },
+	]);
 });
