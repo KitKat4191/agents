@@ -1,0 +1,216 @@
+import { atom, read, update } from "claude-code";
+import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register } from "claude-code";
+
+import type { Extracted, Rating, Rewrite } from "../types";
+import { REWRITE } from "./prompts.ts";
+import { EXTRACTED, REWRITTEN, parse } from "./schema.ts";
+import { NOTHING_EXTRACTED, extractPrompt, settle } from "./stages.ts";
+
+const MIN_LENGTH = 12;
+const STAGE_TIMEOUT_MS = 30_000;
+const MAX_QUESTIONS = 1;
+const PAUSE_MS = 2_000;
+
+type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffort };
+type Stages = { references?: Stage; rewrite: Stage };
+type Timed = Rewrite & { stages: Stages };
+type Taken = { id: string; rewrite: string };
+
+const suggestion = atom({ plugin: "better-prompt", key: "suggestion" } as const, null);
+
+let typingGeneration = 0;
+let taken: Taken | undefined;
+
+export function isWorthSuggesting(draft: string): boolean {
+	return draft.trim().length >= MIN_LENGTH && !draft.trimStart().startsWith("/");
+}
+
+function isPlainTab(key: ClientKeyEvent | undefined): boolean {
+	return key?.key === "tab" && !key.shift && !key.ctrl && !key.meta;
+}
+
+function isTyped(origin: { kind: string }): boolean {
+	return origin.kind === "composer" || origin.kind === "bridge";
+}
+
+export const register: Register = (on) => {
+	on("prompt.edit", async ($, e, next) => {
+		const offered = await read($, suggestion);
+		if (offered !== null && isTyped(e.origin) && isPlainTab(e.key)) {
+			taken = { id: offered.id, rewrite: offered.rewrite };
+			typingGeneration++;
+			await update($, suggestion, () => null);
+
+			return { text: offered.rewrite, cursor: offered.rewrite.length };
+		}
+
+		const result = await next(e);
+		const generation = ++typingGeneration;
+		if (!isTyped(e.origin)) return result;
+
+		await update($, suggestion, () => null);
+		void suggestAfterPause($, generation);
+
+		return result;
+	});
+
+	on("prompt.submit", async ($, e, next) => {
+		const accepted = taken;
+		taken = undefined;
+		typingGeneration++;
+		await update($, suggestion, () => null);
+
+		if (accepted !== undefined && isTyped(e.origin)) {
+			const isUnchanged = e.text.trim() === accepted.rewrite.trim();
+			await rateRewrite($, accepted.id, isUnchanged ? "good" : "bad", isUnchanged ? undefined : e.text).catch(() => {});
+		}
+
+		return next(e);
+	});
+
+	on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
+		if (e.props.hasSurvey) return next(e);
+
+		const offered = await read($, suggestion);
+		if (offered === null) return next(e);
+
+		const { Text } = $.ui.resolve(e);
+
+		return <Text dimColor>{offered.rewrite}</Text>;
+	});
+};
+
+async function suggestAfterPause($: EngineInterface, generation: number): Promise<void> {
+	await $.clock.sleep(PAUSE_MS);
+	if (generation !== typingGeneration) return;
+
+	const typed = (await $.prompt.read()).text;
+	if (!isWorthSuggesting(typed)) return;
+
+	const rewritten = await rewriteAndRecord($, typed);
+	if (rewritten === undefined || generation !== typingGeneration) return;
+	if ((await $.prompt.read()).text !== typed) return;
+	if (rewritten.rewrite.trim() === typed.trim()) return;
+
+	await update($, suggestion, () => ({ id: rewritten.id, typed, rewrite: rewritten.rewrite }));
+}
+
+async function rewriteAndRecord($: EngineInterface, prompt: string): Promise<Taken | undefined> {
+	$.ui.status("Rewriting prompt…");
+	const result = await rewrite($, prompt).catch((error: unknown) => {
+		$.ui.log(`Rewrite failed (${String(error)})`);
+
+		return undefined;
+	});
+	$.ui.status(undefined);
+
+	if (result === undefined) return undefined;
+
+	const { references, text, stages } = result;
+	$.ui.log(`Rewrite: ${text}`, { to: "debug" });
+	const record: Timed = {
+		id: `${await $.session.id()}-${await $.clock.now()}`,
+		at: new Date(await $.clock.now()).toISOString(),
+		prompt,
+		references,
+		rewrite: text,
+		stages,
+	};
+	await save($, record).catch((error: unknown) => $.ui.log(`Rewrite not saved (${String(error)})`));
+
+	return { id: record.id, rewrite: text };
+}
+
+async function recordPath($: EngineInterface, id: string): Promise<string> {
+	const { CLAUDE_PLUGIN_DATA: dataDir } = await $.process.hookEnv();
+	if (dataDir === undefined) throw new Error("no CLAUDE_PLUGIN_DATA");
+
+	return `${dataDir}/rewrites/${id}.json`;
+}
+
+async function save($: EngineInterface, record: Rewrite): Promise<void> {
+	const path = await recordPath($, record.id);
+	await $.fs.write(`${path}.tmp`, `${JSON.stringify(record, null, 2)}\n`);
+	await $.fs.rename(`${path}.tmp`, path);
+}
+
+async function rateRewrite($: EngineInterface, id: string, rating: Rating, sent?: string): Promise<void> {
+	const path = await recordPath($, id);
+	const record = JSON.parse(await $.fs.read(path)) as Rewrite;
+	await save($, { ...record, rating, ...(sent === undefined ? {} : { sent }) });
+}
+
+async function rewrite(
+	$: EngineInterface,
+	text: string,
+): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
+	const stop = new AbortController();
+	void $.clock.sleep(STAGE_TIMEOUT_MS, { signal: stop.signal }).then(
+		() => stop.abort(),
+		() => {},
+	);
+	const forkedAt = await $.clock.now();
+	const extracted = await $.model.fork({ prompt: extractPrompt(text), effort: "low" }, { signal: stop.signal });
+	stop.abort();
+	const referencesStage =
+		"usage" in extracted
+			? { ms: (await $.clock.now()) - forkedAt, usage: extracted.usage, effort: extracted.effort }
+			: undefined;
+
+	if (!extracted.isAnswered && extracted.reason !== "nothing-to-fork") {
+		$.ui.log(`References skipped (${extracted.reason})`);
+	}
+
+	const parsed = extracted.isAnswered ? parse(EXTRACTED, extracted.text) : undefined;
+	if (extracted.isAnswered && parsed === undefined) {
+		$.ui.log(`Extract unreadable: ${extracted.text}`, { to: "debug" });
+	}
+	let references = parsed ?? NOTHING_EXTRACTED;
+
+	for (const ambiguity of references.ambiguities.slice(0, MAX_QUESTIONS)) {
+		$.ui.status("Better prompt: waiting for your pick…");
+		const reading = await $.ui
+			.ask(`What does "${ambiguity.phrase}" mean here?`, {
+				options: ambiguity.readings,
+				header: "Better prompt",
+			})
+			.catch(() => undefined);
+		if (reading !== undefined && reading.trim() !== "") {
+			references = settle(references, ambiguity, reading.trim());
+		}
+	}
+	$.ui.status("Rewriting prompt…");
+	$.ui.log(`Extract: ${JSON.stringify(references)}`, { to: "debug" });
+
+	const completedAt = await $.clock.now();
+	const rewritten = await $.model.complete({
+		model: await $.session.model(),
+		system: REWRITE,
+		prompt: JSON.stringify({ prompt: text, references }),
+		schema: REWRITTEN,
+		effort: "low",
+		timeoutMs: STAGE_TIMEOUT_MS,
+	});
+
+	if (!rewritten.isAnswered) {
+		$.ui.log(`No rewrite (${rewritten.reason})`);
+
+		return undefined;
+	}
+
+	const answer = parse(REWRITTEN, rewritten.text)?.rewrite.trim() || undefined;
+	if (answer === undefined) {
+		$.ui.log(`No rewrite (unreadable reply: ${rewritten.text.slice(0, 200)})`);
+
+		return undefined;
+	}
+
+	return {
+		references,
+		text: answer,
+		stages: {
+			references: referencesStage,
+			rewrite: { ms: (await $.clock.now()) - completedAt, usage: rewritten.usage, model: rewritten.model, effort: rewritten.effort },
+		},
+	};
+}

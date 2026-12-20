@@ -1,15 +1,15 @@
 {
 	"$schema": "https://json.schemastore.org/claude-code-marketplace.json",
 	"name": "agents",
-	"description": "The Claude Code plugins of agents: the prompt rewriter.",
+	"description": "The Claude Code plugins of agents: better-prompt.",
 	"owner": {
 		"name": "Aries Clark",
 		"url": "https://github.com/ariesclark"
 	},
 	"plugins": [
 		{
-			"name": "prompt-rewriter",
-			"source": "./packages/prompt-rewriter-claude-plugin"
+			"name": "better-prompt",
+			"source": "./packages/better-prompt-claude-plugin"
 		}
 	]
 }

@@ -29,13 +29,9 @@ export type Rewrite = {
 	sent?: string;
 };
 
-export type Unrated = { id: string; rewrite: string };
-
 declare module "claude-code" {
 	interface PluginState {
-		"prompt-rewriter": { unrated: Unrated | null; awaitingReview: boolean; underReview: { typed: string; rewrite: string } | null;
-			annotations: Record<string, string>;
-			sentAs: Record<string, string>;
+		"better-prompt": {
 			suggestion: { id: string; typed: string; rewrite: string } | null;
 		};
 	}

@@ -16,14 +16,15 @@ real file the agent reads on demand, beside a scratch directory of its own.
 | [`codemode-mcp`](packages/codemode-mcp) | The MCP server that runs the code and serves the `code` tool |
 | [`codemode-claude-plugin`](packages/codemode-claude-plugin) | The Claude Code plugin: its manifest registers the MCP server, its hooks module draws the tool's row |
 
-A prompt rewriter. Each prompt you type is put into its domain's precise terms before it reaches the
-model: a fork of the session names what its words point to, a fresh completion rewrites it from that
-alone, and a phrase with two readings that lead to different work is asked about first. Each rewrite
-is logged with a Good/Bad row above the prompt, so live use becomes the test set.
+Better prompt. Pause while typing a prompt and a sharper version of it appears above the prompt box,
+put into its domain's precise terms: a fork of the session names what its words point to, a fresh
+completion rewrites it from that alone, and a phrase with two readings that lead to different work is
+asked about first. Tab takes the suggestion. Each rewrite is saved, rated by what you send: taken
+unchanged is good, edited is bad with your edit kept, so live use becomes the test set.
 
 | | |
 | --- | --- |
-| [`prompt-rewriter-claude-plugin`](packages/prompt-rewriter-claude-plugin) | The Claude Code plugin: `/rewriter` sets the mode (`context`, `replace`, `off`, and the experimental review flows `fill`, `paint`, `band`, `ask` and `key`), `/rewriter annotate` shows each rewrite under your message, and `/rewriter debug` shows stage 1's JSON in the transcript; rewrites are logged under the plugin's data folder |
+| [`better-prompt-claude-plugin`](packages/better-prompt-claude-plugin) | The Claude Code plugin: suggests on a 2-second pause, Tab takes the suggestion; rewrites are saved under the plugin's data folder |
 
 ```sh
 pnpm install && pnpm -r build && pnpm -r test

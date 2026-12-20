@@ -18,6 +18,12 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
+  packages/better-prompt-claude-plugin:
+    devDependencies:
+      typescript:
+        specifier: 7.0.2
+        version: 7.0.2
+
   packages/codemode-claude-plugin:
     devDependencies:
       typescript:
@@ -82,12 +88,6 @@ importers:
       esbuild:
         specifier: ^0.28.2
         version: 0.28.2
-      typescript:
-        specifier: 7.0.2
-        version: 7.0.2
-
-  packages/prompt-rewriter-claude-plugin:
-    devDependencies:
       typescript:
         specifier: 7.0.2
         version: 7.0.2

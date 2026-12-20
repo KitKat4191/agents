@@ -1,8 +1,8 @@
 {
 	"$schema": "https://schemastore.org/claude-code-plugin-manifest.json",
-	"name": "prompt-rewriter",
+	"name": "better-prompt",
 	"version": "0.2.0",
-	"description": "Rewrites each prompt you send into its domain's precise terms: references resolved from this session, the rewrite made fresh",
+	"description": "Suggests a sharper version of your prompt when you pause typing, in its domain's precise terms; Tab takes it",
 	"author": {
 		"name": "Aries Clark",
 		"email": "me@ariesclark.com"
