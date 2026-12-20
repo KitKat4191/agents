@@ -1,7 +1,5 @@
-import type { Extracted } from "../types";
+import type { Entity } from "../types";
 import { EXTRACT } from "./prompts.ts";
-
-export const NOTHING_EXTRACTED: Extracted = { references: [], ambiguities: [], identifiers: [], corrections: [] };
 
 export function extractPrompt(text: string): string {
 	return `${EXTRACT}\n\n${JSON.stringify({ message: text })}`;
@@ -145,16 +143,16 @@ export function continueWith(partial: string, earlier: string | null): string {
 	return boundary === -1 ? partial : partial + earlier.slice(partial.length + boundary);
 }
 
-export function findsSomethingNew(used: Extracted, fresh: Extracted): boolean {
-	const known = new Set([
-		...used.references.map((reference) => `reference:${reference.phrase}`),
-		...used.ambiguities.map((ambiguity) => `ambiguity:${ambiguity.phrase}`),
-		...used.corrections.map((correction) => `correction:${correction.typed}`),
-	]);
+function mentions(entities: Entity[]): string[] {
+	return entities.flatMap((entity) => {
+		const kind = "refersTo" in entity ? "reference" : "meant" in entity ? "correction" : "ambiguity";
 
-	return [
-		...fresh.references.map((reference) => `reference:${reference.phrase}`),
-		...fresh.ambiguities.map((ambiguity) => `ambiguity:${ambiguity.phrase}`),
-		...fresh.corrections.map((correction) => `correction:${correction.typed}`),
-	].some((phrase) => !known.has(phrase));
+		return entity.phrases.map((phrase) => `${kind}:${phrase}`);
+	});
+}
+
+export function findsSomethingNew(used: Entity[], fresh: Entity[]): boolean {
+	const known = new Set(mentions(used));
+
+	return mentions(fresh).some((mention) => !known.has(mention));
 }

@@ -1,8 +1,9 @@
-import type { Extracted } from "../types";
+import type { Entity } from "../types";
 
 export type Schema =
 	| { readonly type: "string" }
 	| { readonly const: true }
+	| { readonly anyOf: readonly Schema[] }
 	| { readonly type: "array"; readonly items: Schema }
 	| {
 			readonly type: "object";
@@ -15,6 +16,8 @@ export type Infer<S> = S extends { type: "string" }
 	? string
 	: S extends { const: infer C }
 		? C
+		: S extends { anyOf: readonly (infer A)[] }
+			? A extends unknown ? Infer<A> : never
 		: S extends { type: "array"; items: infer I }
 			? Infer<I>[]
 			: S extends { type: "object"; properties: infer P; required: readonly (infer R extends string)[] }
@@ -23,55 +26,43 @@ export type Infer<S> = S extends { type: "string" }
 
 const text = { type: "string" } as const;
 
+const phrases = { type: "array", items: text } as const;
+
 export const EXTRACTED = {
-	type: "object",
-	properties: {
-		references: {
-			type: "array",
-			items: {
+	type: "array",
+	items: {
+		anyOf: [
+			{
 				type: "object",
-				properties: {
-					phrase: text,
-					refersTo: text,
-					relation: text,
-					isOutsideConversation: { const: true },
-				},
-				required: ["phrase", "refersTo"],
+				properties: { phrases, refersTo: text, relation: text, isOutsideConversation: { const: true } },
+				required: ["phrases", "refersTo"],
 				additionalProperties: false,
 			},
-		},
-		ambiguities: {
-			type: "array",
-			items: {
+			{
 				type: "object",
-				properties: { phrase: text },
-				required: ["phrase"],
+				properties: { phrases, isAmbiguous: { const: true } },
+				required: ["phrases", "isAmbiguous"],
 				additionalProperties: false,
 			},
-		},
-		identifiers: { type: "array", items: text },
-		corrections: {
-			type: "array",
-			items: {
+			{
 				type: "object",
-				properties: { meant: text, typed: text },
-				required: ["meant", "typed"],
+				properties: { phrases, meant: text },
+				required: ["phrases", "meant"],
 				additionalProperties: false,
 			},
-		},
+		],
 	},
-	required: ["references", "ambiguities", "identifiers", "corrections"],
-	additionalProperties: false,
 } as const satisfies Schema;
 
 type Assignable<From extends To, To> = From;
 export type ExtractedMatchesContract = [
-	Assignable<Infer<typeof EXTRACTED>, Extracted>,
-	Assignable<Extracted, Infer<typeof EXTRACTED>>,
+	Assignable<Infer<typeof EXTRACTED>, Entity[]>,
+	Assignable<Entity[], Infer<typeof EXTRACTED>>,
 ];
 
-export function conformsTo<const S extends Schema>(schema: S, value: unknown): value is Infer<S> {
+function matches(schema: Schema, value: unknown): boolean {
 	if ("const" in schema) return value === schema.const;
+	if ("anyOf" in schema) return schema.anyOf.some((variant) => matches(variant, value));
 
 	switch (schema.type) {
 		case "string":
@@ -80,7 +71,7 @@ export function conformsTo<const S extends Schema>(schema: S, value: unknown): v
 		case "array":
 			return (
 				Array.isArray(value) &&
-				value.every((item) => conformsTo(schema.items, item))
+				value.every((item) => matches(schema.items, item))
 			);
 
 		case "object": {
@@ -92,20 +83,20 @@ export function conformsTo<const S extends Schema>(schema: S, value: unknown): v
 				Object.entries(record).every(([key, field]) => {
 					const property = schema.properties[key];
 
-					return property !== undefined && conformsTo(property, field);
+					return property !== undefined && matches(property, field);
 				})
 			);
 		}
 	}
 }
 
-export function parse<const S extends Schema>(schema: S, reply: string): Infer<S> | undefined {
+export function parseEntities(reply: string): Entity[] | undefined {
 	let value: unknown;
 	try {
-		value = JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1));
+		value = JSON.parse(reply.slice(reply.indexOf("["), reply.lastIndexOf("]") + 1));
 	} catch {
 		return undefined;
 	}
 
-	return conformsTo(schema, value) ? value : undefined;
+	return matches(EXTRACTED, value) ? (value as Entity[]) : undefined;
 }

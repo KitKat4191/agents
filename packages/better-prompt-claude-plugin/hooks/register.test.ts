@@ -1,7 +1,7 @@
 import { expect, test } from "claude-code/testing";
 
 import { isAcceptKey, isTextChange, isWorthSuggesting } from "./register.tsx";
-import { EXTRACTED, parse } from "./schema.ts";
+import { parseEntities } from "./schema.ts";
 import { continueWith, findsSomethingNew, markup, partialMarkup, recall, remember } from "./stages.ts";
 
 test("only a draft long enough to rewrite, and not a slash command, gets a suggestion", () => {
@@ -19,23 +19,27 @@ test("only a draft long enough to rewrite, and not a slash command, gets a sugge
 	}
 });
 
-test("stage 1's reply is read only when it matches the extract schema whole", () => {
-	const none = { references: [], ambiguities: [], identifiers: [], corrections: [] };
+test("stage 1's reply is read only when every entity is exactly one kind", () => {
 	const cases = [
 		[
-			'```json\n{"references": [{"phrase": "it", "refersTo": "the cache"}], "ambiguities": [], "identifiers": ["Redis"], "corrections": []}\n```',
-			{ ...none, references: [{ phrase: "it", refersTo: "the cache" }], identifiers: ["Redis"] },
+			'```json\n[{"phrases": ["it", "the cache"], "refersTo": "Redis"}, {"phrases": ["cooper netties"], "meant": "Kubernetes"}]\n```',
+			[
+				{ phrases: ["it", "the cache"], refersTo: "Redis" },
+				{ phrases: ["cooper netties"], meant: "Kubernetes" },
+			],
 		],
-		['{"references": [], "ambiguities": [], "identifiers": []}', undefined],
-		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": [{"meant": "find"}]}', undefined],
-		['{"references": [], "ambiguities": [{"readings": ["a", "b"]}], "identifiers": [], "corrections": []}', undefined],
-		['{"references": [{"phrase": "it", "refersTo": "x", "isOutsideConversation": false}], "ambiguities": [], "identifiers": [], "corrections": []}', undefined],
-		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": [], "summary": "x"}', undefined],
-		["References: none", undefined],
+		["[]", []],
+		['[{"phrases": ["that one"], "refersTo": "the PR", "isAmbiguous": true}]', undefined],
+		['[{"phrases": "it", "refersTo": "Redis"}]', undefined],
+		['[{"phrases": ["it"], "isAmbiguous": false}]', undefined],
+		['[{"phrases": ["it"]}]', undefined],
+		['[{"phrases": ["it"], "refersTo": "Redis", "size": "2 GB"}]', undefined],
+		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": []}', undefined],
+		["Entities: none", undefined],
 	] as const;
 
 	for (const [reply, expected] of cases) {
-		expect(parse(EXTRACTED, reply)).toEqual(expected);
+		expect(parseEntities(reply)).toEqual(expected);
 	}
 });
 
@@ -122,21 +126,19 @@ test("a rewrite still streaming borrows the rest of the earlier suggestion, from
 });
 
 test("a refreshed extraction counts as new only when it covers a phrase the used one didn't", () => {
-	const used = {
-		references: [{ phrase: "it", refersTo: "the deploy script" }],
-		ambiguities: [],
-		identifiers: ["deploy.sh"],
-		corrections: [{ typed: "get hub", meant: "GitHub" }],
-	};
-	const reworded = {
-		...used,
-		references: [{ phrase: "it", refersTo: "deploy.sh, the script" }],
-		identifiers: ["deploy.sh", "main"],
-	};
-	const asksMore = { ...used, ambiguities: [{ phrase: "the bucket" }] };
-	const correctsMore = { ...used, corrections: [...used.corrections, { typed: "pull you me", meant: "Pulumi" }] };
+	const correction = { phrases: ["get hub"], meant: "GitHub" };
+	const used = [{ phrases: ["it"], refersTo: "the deploy script" }, correction];
+	const reworded = [
+		{ phrases: ["it"], refersTo: "deploy.sh, the script" },
+		correction,
+	];
+	const asksMore = [...used, { phrases: ["the bucket"], isAmbiguous: true as const }];
+	const correctsMore = [...used, { phrases: ["pull you me"], meant: "Pulumi" }];
+	const nowAmbiguous = [{ phrases: ["it"], isAmbiguous: true as const }, correction];
 
 	expect(findsSomethingNew(used, reworded)).toBe(false);
 	expect(findsSomethingNew(used, asksMore)).toBe(true);
 	expect(findsSomethingNew(used, correctsMore)).toBe(true);
+	expect(findsSomethingNew(used, nowAmbiguous)).toBe(true);
 });
+

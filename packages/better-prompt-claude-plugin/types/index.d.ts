@@ -1,28 +1,15 @@
 export type Rating = "good" | "bad";
 
-export type Reference = {
-	phrase: string;
-	refersTo: string;
-	relation?: string;
-	isOutsideConversation?: true;
-};
-
-export type Ambiguity = { phrase: string };
-
-export type Correction = { meant: string; typed: string };
-
-export type Extracted = {
-	references: Reference[];
-	ambiguities: Ambiguity[];
-	identifiers: string[];
-	corrections: Correction[];
-};
+export type Entity =
+	| { phrases: string[]; refersTo: string; relation?: string; isOutsideConversation?: true }
+	| { phrases: string[]; isAmbiguous: true }
+	| { phrases: string[]; meant: string };
 
 export type Rewrite = {
 	id: string;
 	at: string;
 	prompt: string;
-	references: Extracted;
+	entities: Entity[];
 	rewrite: string;
 	rating?: Rating;
 	sent?: string;

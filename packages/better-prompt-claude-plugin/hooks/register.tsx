@@ -1,10 +1,10 @@
 import { atom, read, update } from "claude-code";
 import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register } from "claude-code";
 
-import type { Extracted, Rating, Rewrite } from "../types";
+import type { Entity, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
-import { EXTRACTED, parse } from "./schema.ts";
-import { NOTHING_EXTRACTED, continueWith, extractPrompt, findsSomethingNew, markup, partialMarkup, recall, remember } from "./stages.ts";
+import { parseEntities } from "./schema.ts";
+import { continueWith, extractPrompt, findsSomethingNew, markup, partialMarkup, recall, remember } from "./stages.ts";
 import type { MarkupSegment } from "./stages.ts";
 
 const MIN_LENGTH = 12;
@@ -13,11 +13,11 @@ const PAUSE_MS = 500;
 const CACHED_REWRITES = 32;
 
 type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffort };
-type Stages = { references?: Stage; rewrite: Stage };
+type Stages = { entities?: Stage; rewrite: Stage };
 type Timed = Rewrite & { stages: Stages };
 type Taken = { id: string; rewrite: string };
 type Draft = {
-	extraction?: Extracted;
+	extraction?: Entity[];
 	isRefreshing: boolean;
 	previous?: { prompt: string; rewrite: string };
 	stop: AbortController;
@@ -239,13 +239,13 @@ async function rewriteAndRecord(
 
 	if (result === undefined) return undefined;
 
-	const { references, text, stages } = result;
+	const { entities, text, stages } = result;
 	$.ui.log(`Rewrite: ${text}`, { to: "debug" });
 	const record: Timed = {
 		id: `${await $.session.id()}-${await $.clock.now()}`,
 		at: new Date(await $.clock.now()).toISOString(),
 		prompt,
-		references,
+		entities,
 		rewrite: text,
 		stages,
 	};
@@ -277,7 +277,7 @@ async function extract(
 	$: EngineInterface,
 	text: string,
 	signal: AbortSignal,
-): Promise<{ references: Extracted; stage?: Stage } | undefined> {
+): Promise<{ entities: Entity[]; stage?: Stage } | undefined> {
 	const stop = new AbortController();
 	signal.addEventListener("abort", () => stop.abort());
 	void $.clock.sleep(STAGE_TIMEOUT_MS, { signal: stop.signal }).then(
@@ -297,12 +297,12 @@ async function extract(
 		$.ui.log(`References skipped (${extracted.reason})`);
 	}
 
-	const parsed = extracted.isAnswered ? parse(EXTRACTED, extracted.text) : undefined;
+	const parsed = extracted.isAnswered ? parseEntities(extracted.text) : undefined;
 	if (extracted.isAnswered && parsed === undefined) {
 		$.ui.log(`Extract unreadable: ${extracted.text}`, { to: "debug" });
 	}
 
-	return { references: parsed ?? NOTHING_EXTRACTED, stage };
+	return { entities: parsed ?? [], stage };
 }
 
 async function rewrite(
@@ -310,14 +310,14 @@ async function rewrite(
 	text: string,
 	signal: AbortSignal,
 	onPartial: (partial: string) => Promise<void>,
-): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
+): Promise<{ entities: Entity[]; text: string; stages: Stages } | undefined> {
 	const current = draft;
-	let referencesStage: Stage | undefined;
+	let entitiesStage: Stage | undefined;
 	let extraction = current.extraction;
 	if (extraction === undefined) {
 		const fresh = await extract($, text, signal);
 		if (fresh === undefined) return undefined;
-		({ references: extraction, stage: referencesStage } = fresh);
+		({ entities: extraction, stage: entitiesStage } = fresh);
 		current.extraction = extraction;
 	} else if (!current.isRefreshing) {
 		current.isRefreshing = true;
@@ -325,8 +325,8 @@ async function rewrite(
 		void extract($, text, current.stop.signal)
 			.then(async (fresh) => {
 				if (fresh === undefined) return;
-				current.extraction = fresh.references;
-				if (findsSomethingNew(used, fresh.references)) await resuggest($, text);
+				current.extraction = fresh.entities;
+				if (findsSomethingNew(used, fresh.entities)) await resuggest($, text);
 			})
 			.catch(() => {})
 			.finally(() => {
@@ -334,15 +334,15 @@ async function rewrite(
 			});
 	}
 
-	const references = extraction;
-	$.ui.log(`Extract: ${JSON.stringify(references)}`, { to: "debug" });
+	const entities = extraction;
+	$.ui.log(`Extract: ${JSON.stringify(entities)}`, { to: "debug" });
 
 	const previous = current.previous?.prompt === text ? undefined : current.previous;
 	const completedAt = await $.clock.now();
 	const stream = $.model.stream({
 		model: await $.session.model(),
 		system: REWRITE,
-		prompt: JSON.stringify({ prompt: text, references, ...(previous === undefined ? {} : { previous }) }),
+		prompt: JSON.stringify({ prompt: text, entities, ...(previous === undefined ? {} : { previous }) }),
 		effort: "low",
 		timeoutMs: STAGE_TIMEOUT_MS,
 	}, { signal });
@@ -370,10 +370,10 @@ async function rewrite(
 	current.previous = { prompt: text, rewrite: answer };
 
 	return {
-		references,
+		entities,
 		text: answer,
 		stages: {
-			references: referencesStage,
+			entities: entitiesStage,
 			rewrite: { ms: (await $.clock.now()) - completedAt, usage: rewritten.usage, model: rewritten.model, effort: rewritten.effort },
 		},
 	};
