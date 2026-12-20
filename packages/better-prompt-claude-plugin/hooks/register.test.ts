@@ -1,6 +1,6 @@
 import { expect, test } from "claude-code/testing";
 
-import { isWorthSuggesting } from "./register.tsx";
+import { isAcceptKey, isWorthSuggesting } from "./register.tsx";
 import { EXTRACTED, parse } from "./schema.ts";
 import { markup, settle } from "./stages.ts";
 
@@ -70,4 +70,21 @@ test("markup groups an edit into whole phrases, absorbing a match no longer than
 		{ gap: " ", kind: "same", text: "too long" },
 		{ gap: " ", kind: "changed", removed: "right", added: "." },
 	]);
+});
+
+test("Tab, or the right arrow at the end of the draft, takes the suggestion", () => {
+	const draft = { text: "fix the flaky test", cursor: 18 };
+	const cases = [
+		[{ ...draft, key: { key: "tab" } }, true],
+		[{ ...draft, key: { key: "right" } }, true],
+		[{ ...draft, cursor: 4, key: { key: "right" } }, false],
+		[{ ...draft, key: { key: "right", shift: true } }, false],
+		[{ ...draft, key: { key: "tab", ctrl: true } }, false],
+		[{ ...draft, key: { key: "left" } }, false],
+		[draft, false],
+	] as const;
+
+	for (const [edit, expected] of cases) {
+		expect(isAcceptKey(edit)).toBe(expected);
+	}
 });

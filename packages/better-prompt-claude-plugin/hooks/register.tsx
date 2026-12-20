@@ -25,8 +25,11 @@ export function isWorthSuggesting(draft: string): boolean {
 	return draft.trim().length >= MIN_LENGTH && !draft.trimStart().startsWith("/");
 }
 
-function isPlainTab(key: ClientKeyEvent | undefined): boolean {
-	return key?.key === "tab" && !key.shift && !key.ctrl && !key.meta;
+export function isAcceptKey(edit: { key?: ClientKeyEvent; text: string; cursor: number }): boolean {
+	const { key } = edit;
+	if (key === undefined || key.shift || key.ctrl || key.meta) return false;
+
+	return key.key === "tab" || (key.key === "right" && edit.cursor === edit.text.length);
 }
 
 function isTyped(origin: { kind: string }): boolean {
@@ -35,8 +38,9 @@ function isTyped(origin: { kind: string }): boolean {
 
 export const register: Register = (on) => {
 	on("prompt.edit", async ($, e, next) => {
+		await logKey($, { key: e.key, inputText: e.inputText, cursor: e.cursor, length: e.text.length });
 		const offered = await read($, suggestion);
-		if (offered !== null && isTyped(e.origin) && isPlainTab(e.key)) {
+		if (offered !== null && isTyped(e.origin) && isAcceptKey(e)) {
 			taken = { id: offered.id, rewrite: offered.rewrite };
 			typingGeneration++;
 			await update($, suggestion, () => null);
@@ -86,7 +90,7 @@ export const register: Register = (on) => {
 		return (
 			<Box gap="sm">
 				{changeMarkup(Text, offered.typed, offered.rewrite)}
-				<Button key="accept" label="Accept" onPress={accept} />
+				<Button key="accept" label="Accept →" onPress={accept} />
 			</Box>
 		);
 	});
@@ -115,6 +119,16 @@ function changeMarkup(Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"]
 			].filter((part) => part !== ""))}
 		</Text>
 	);
+}
+
+async function logKey($: EngineInterface, entry: Record<string, unknown>): Promise<void> {
+	const line = JSON.stringify({ at: new Date(await $.clock.now()).toISOString(), ...entry });
+	$.ui.log(`Key: ${line}`);
+	const { CLAUDE_PLUGIN_DATA: dataDir } = await $.process.hookEnv();
+	if (dataDir === undefined) return;
+	const path = `${dataDir}/keys.jsonl`;
+	const earlier = await $.fs.read(path).catch(() => "");
+	await $.fs.write(path, `${earlier}${line}\n`).catch(() => {});
 }
 
 async function suggestAfterPause($: EngineInterface, generation: number): Promise<void> {
