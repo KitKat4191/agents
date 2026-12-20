@@ -1,5 +1,11 @@
 import { atom, read, update } from "claude-code";
-import type { EngineInterface, PromptSubmitInput, Register } from "claude-code";
+import type {
+	EngineInterface,
+	ModelEffort,
+	ModelUsage,
+	PromptSubmitInput,
+	Register,
+} from "claude-code";
 
 import type { Rating, Rewrite } from "../types";
 import { EXTRACT, REWRITE } from "./prompts";
@@ -11,6 +17,10 @@ const MIN_LENGTH = 12;
 const STAGE_TIMEOUT_MS = 30_000;
 const MAX_QUESTIONS = 1;
 const AMBIGUOUS_LINE = /^\s*(?:-\s*)?ambiguous:\s*"(.+?)"\s*→\s*(.+?)\s*$/;
+
+type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffort };
+type Stages = { references?: Stage; rewrite: Stage };
+type Timed = Rewrite & { stages: Stages };
 
 export type Ambiguity = { line: string; phrase: string; readings: string[] };
 
@@ -99,14 +109,15 @@ export const register: Register = (on) => {
 			return next(e);
 		}
 
-		const { references, text } = result;
+		const { references, text, stages } = result;
 		$.ui.log(`Rewrite: ${text}`);
-		const record: Rewrite = {
+		const record: Timed = {
 			id: `${await $.session.id()}-${await $.clock.now()}`,
 			at: new Date(await $.clock.now()).toISOString(),
 			prompt: e.text,
 			references,
 			rewrite: text,
+			stages,
 		};
 		await save($, record).catch((error: unknown) =>
 			$.ui.log(`Rewrite not saved (${String(error)})`),
@@ -170,14 +181,19 @@ async function rateRewrite($: EngineInterface, id: string, rating: Rating): Prom
 async function rewrite(
 	$: EngineInterface,
 	text: string,
-): Promise<{ references: string; text: string } | undefined> {
+): Promise<{ references: string; text: string; stages: Stages } | undefined> {
 	const stop = new AbortController();
 	void $.clock.sleep(STAGE_TIMEOUT_MS, { signal: stop.signal }).then(
 		() => stop.abort(),
 		() => {},
 	);
+	const forkedAt = await $.clock.now();
 	const extracted = await $.model.fork({ prompt: extractPrompt(text) }, { signal: stop.signal });
 	stop.abort();
+	const referencesStage =
+		"usage" in extracted
+			? { ms: (await $.clock.now()) - forkedAt, usage: extracted.usage, effort: extracted.effort }
+			: undefined;
 
 	if (!extracted.isAnswered && extracted.reason !== "nothing-to-fork") {
 		$.ui.log(`References skipped (${extracted.reason})`);
@@ -200,6 +216,7 @@ async function rewrite(
 	$.ui.status("Rewriting prompt…");
 	$.ui.log(`References:\n${references}`, { to: "debug" });
 
+	const completedAt = await $.clock.now();
 	const rewritten = await $.model.complete({
 		model: await $.session.model(),
 		prompt: rewritePrompt(text, references),
@@ -214,5 +231,16 @@ async function rewrite(
 		return undefined;
 	}
 
-	return { references, text: rewritten.text.trim() };
+	const rewriteStage = {
+		ms: (await $.clock.now()) - completedAt,
+		usage: rewritten.usage,
+		model: rewritten.model,
+		effort: rewritten.effort,
+	};
+
+	return {
+		references,
+		text: rewritten.text.trim(),
+		stages: { references: referencesStage, rewrite: rewriteStage },
+	};
 }
