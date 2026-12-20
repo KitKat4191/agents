@@ -32,7 +32,10 @@ export type Rewrite = {
 declare module "claude-code" {
 	interface PluginState {
 		"better-prompt": {
-			suggestion: { id: string; typed: string; rewrite: string } | null;
+			suggestion:
+				| { isComplete: false; typed: string; rewrite: string }
+				| { isComplete: true; id: string; typed: string; rewrite: string }
+				| null;
 		};
 	}
 }

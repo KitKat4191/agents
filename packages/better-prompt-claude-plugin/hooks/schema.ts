@@ -71,13 +71,6 @@ export type ExtractedMatchesContract = [
 	Assignable<Extracted, Infer<typeof EXTRACTED>>,
 ];
 
-export const REWRITTEN = {
-	type: "object",
-	properties: { rewrite: text },
-	required: ["rewrite"],
-	additionalProperties: false,
-} as const satisfies Schema;
-
 export function conformsTo<const S extends Schema>(schema: S, value: unknown): value is Infer<S> {
 	if ("const" in schema) return value === schema.const;
 

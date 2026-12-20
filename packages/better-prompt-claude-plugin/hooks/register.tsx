@@ -3,7 +3,7 @@ import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register
 
 import type { Extracted, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
-import { EXTRACTED, REWRITTEN, parse } from "./schema.ts";
+import { EXTRACTED, parse } from "./schema.ts";
 import { NOTHING_EXTRACTED, extractPrompt, markup, recall, remember, settle } from "./stages.ts";
 
 const MIN_LENGTH = 12;
@@ -46,7 +46,7 @@ function isTyped(origin: { kind: string }): boolean {
 export const register: Register = (on) => {
 	on("prompt.edit", async ($, e, next) => {
 		const offered = await read($, suggestion);
-		if (offered !== null && isTyped(e.origin) && isAcceptKey(e)) {
+		if (offered?.isComplete && isTyped(e.origin) && isAcceptKey(e)) {
 			taken = { id: offered.id, rewrite: offered.rewrite };
 			typingGeneration++;
 			await update($, suggestion, () => null);
@@ -89,6 +89,8 @@ export const register: Register = (on) => {
 		if (offered === null) return next(e);
 
 		const { Box, Button, Text } = $.ui.resolve(e);
+		if (!offered.isComplete) return <Text dimColor>{offered.rewrite}</Text>;
+
 		const accept = async () => {
 			const filled = await $.prompt.fill({ text: offered.rewrite, mode: "replace" });
 			if (!filled.isFilled) return;
@@ -144,8 +146,16 @@ async function suggestAfterPause($: EngineInterface, generation: number): Promis
 
 	const run = new AbortController();
 	running = run;
-	const rewritten = recall(recentRewrites, typed) ?? (await rewriteAndRecord($, typed, run.signal));
-	if (rewritten === undefined) return;
+	const showPartial = async (partial: string) => {
+		if (generation !== typingGeneration) return;
+		await update($, suggestion, () => ({ isComplete: false as const, typed, rewrite: partial }));
+	};
+	const rewritten = recall(recentRewrites, typed) ?? (await rewriteAndRecord($, typed, run.signal, showPartial));
+	if (rewritten === undefined) {
+		if (generation === typingGeneration) await update($, suggestion, () => null);
+
+		return;
+	}
 	remember(recentRewrites, typed, rewritten, CACHED_REWRITES);
 	await offer($, generation, typed, rewritten);
 }
@@ -153,14 +163,20 @@ async function suggestAfterPause($: EngineInterface, generation: number): Promis
 async function offer($: EngineInterface, generation: number, typed: string, rewritten: Taken): Promise<void> {
 	if (generation !== typingGeneration) return;
 	if ((await $.prompt.read()).text !== typed) return;
-	if (rewritten.rewrite.trim() === typed.trim()) return;
-
-	await update($, suggestion, () => ({ id: rewritten.id, typed, rewrite: rewritten.rewrite }));
+	const isNoChange = rewritten.rewrite.trim() === typed.trim();
+	await update($, suggestion, () =>
+		isNoChange ? null : { isComplete: true as const, id: rewritten.id, typed, rewrite: rewritten.rewrite },
+	);
 }
 
-async function rewriteAndRecord($: EngineInterface, prompt: string, signal: AbortSignal): Promise<Taken | undefined> {
+async function rewriteAndRecord(
+	$: EngineInterface,
+	prompt: string,
+	signal: AbortSignal,
+	onPartial: (partial: string) => Promise<void>,
+): Promise<Taken | undefined> {
 	$.ui.status("Rewriting prompt…");
-	const result = await rewrite($, prompt, signal).catch((error: unknown) => {
+	const result = await rewrite($, prompt, signal, onPartial).catch((error: unknown) => {
 		$.ui.log(`Rewrite failed (${String(error)})`);
 
 		return undefined;
@@ -207,6 +223,7 @@ async function rewrite(
 	$: EngineInterface,
 	text: string,
 	signal: AbortSignal,
+	onPartial: (partial: string) => Promise<void>,
 ): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
 	const stop = new AbortController();
 	signal.addEventListener("abort", () => stop.abort());
@@ -249,14 +266,19 @@ async function rewrite(
 	$.ui.log(`Extract: ${JSON.stringify(references)}`, { to: "debug" });
 
 	const completedAt = await $.clock.now();
-	const rewritten = await $.model.complete({
+	const stream = $.model.stream({
 		model: await $.session.model(),
 		system: REWRITE,
 		prompt: JSON.stringify({ prompt: text, references }),
-		schema: REWRITTEN,
 		effort: "low",
 		timeoutMs: STAGE_TIMEOUT_MS,
 	}, { signal });
+	let shown = "";
+	for await (const { text: piece } of stream) {
+		shown += piece;
+		await onPartial(shown.trimStart());
+	}
+	const rewritten = await stream.result;
 	if (signal.aborted) return undefined;
 
 	if (!rewritten.isAnswered) {
@@ -265,9 +287,9 @@ async function rewrite(
 		return undefined;
 	}
 
-	const answer = parse(REWRITTEN, rewritten.text)?.rewrite.trim() || undefined;
-	if (answer === undefined) {
-		$.ui.log(`No rewrite (unreadable reply: ${rewritten.text.slice(0, 200)})`);
+	const answer = rewritten.text.trim();
+	if (answer === "") {
+		$.ui.log("No rewrite (empty reply)");
 
 		return undefined;
 	}
