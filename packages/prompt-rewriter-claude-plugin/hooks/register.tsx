@@ -20,7 +20,7 @@ import {
 	wordDiff,
 } from "./stages";
 
-const MODES = ["context", "replace", "fill", "paint", "band", "ask", "key", "off"] as const;
+const MODES = ["context", "replace", "fill", "paint", "band", "resubmit", "ask", "key", "off"] as const;
 type Mode = (typeof MODES)[number];
 
 const MIN_LENGTH = 12;
@@ -44,6 +44,7 @@ type Rewritten = { id: string; text: string };
 
 let decide: ((choice: Choice) => void) | undefined;
 let draft: string | undefined;
+let resubmitting: { id: string; rewrite: string } | undefined;
 
 const NOTE_PREFIX =
 	"The prompt above, rewritten for precision by the prompt-rewriter mod, with misheard words corrected and any reading the user picked settled. It is a reading of what they meant: where it asks for something their own words don't, their words win.";
@@ -65,7 +66,7 @@ export const register: Register = (on) => {
 		await $.command.register({
 			name: "rewriter",
 			description:
-				"Prompt rewriter: context (default), replace, fill, paint, band, ask, key or off; debug and annotate toggle",
+				"Prompt rewriter: context (default), replace, fill, paint, band, resubmit, ask, key or off; debug and annotate toggle",
 		});
 
 		return next(e);
@@ -130,6 +131,15 @@ export const register: Register = (on) => {
 				}
 
 				return withNote();
+			}
+
+			case "resubmit": {
+				await update($, unrated, () => null);
+				resubmitting = { id: rewritten.id, rewrite: text };
+				draft = undefined;
+				await update($, underReview, () => ({ typed: e.text, rewrite: text }));
+
+				return { drop: "Review the rewrite above the prompt box, then send it" };
 			}
 
 			case "band": {
@@ -212,6 +222,21 @@ export const register: Register = (on) => {
 				<Text dimColor>{`↳ ${rewrite}`}</Text>
 			</Box>
 		);
+	});
+
+	on("ui.input", { element: "rewrite" }, async ($, e, next) => {
+		const pending = resubmitting;
+		if (e.kind !== "submit" || pending === undefined) return next(e);
+
+		const result = await next(e);
+		resubmitting = undefined;
+		draft = undefined;
+		await update($, underReview, () => null);
+		const isUnchanged = e.value.trim() === pending.rewrite.trim();
+		await rateRewrite($, pending.id, isUnchanged ? "good" : "bad", isUnchanged ? undefined : e.value).catch(() => {});
+		void $.prompt.submit({ text: e.value, asUser: true });
+
+		return result;
 	});
 
 	on("ui.render", { component: "AbovePrompt" }, async ($, e, next) => {
