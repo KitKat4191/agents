@@ -33,14 +33,13 @@ type Timed = Rewrite & { stages: Stages };
 const unrated = atom({ plugin: "prompt-rewriter", key: "unrated" } as const, null);
 const awaitingReview = atom({ plugin: "prompt-rewriter", key: "awaitingReview" } as const, false);
 const underReview = atom({ plugin: "prompt-rewriter", key: "underReview" } as const, null);
+const annotations = atom({ plugin: "prompt-rewriter", key: "annotations" } as const, {});
+const MAX_ANNOTATIONS = 50;
 
 type Choice = "rewrite" | "typed" | "edit" | "unanswered";
 type Rewritten = { id: string; text: string };
 
 let decide: ((choice: Choice) => void) | undefined;
-let isKeyMode = false;
-let isAnnotating = false;
-const rewrites = new Map<string, string>();
 
 const NOTE_PREFIX =
 	"The prompt above, rewritten for precision by the prompt-rewriter mod, with misheard words corrected and any reading the user picked settled. It is a reading of what they meant: where it asks for something their own words don't, their words win.";
@@ -64,8 +63,6 @@ export const register: Register = (on) => {
 			description:
 				"Prompt rewriter: context (default), replace, fill, paint, band, ask, key or off; debug and annotate toggle",
 		});
-		isKeyMode = parseMode(await $.store.get("mode")) === "key";
-		isAnnotating = (await $.store.get("annotate")) === true;
 
 		return next(e);
 	});
@@ -76,14 +73,14 @@ export const register: Register = (on) => {
 		if (asked === "") {
 			const mode = parseMode(await $.store.get("mode"));
 			const debug = (await $.store.get("debug")) === true ? "on" : "off";
+			const annotate = (await $.store.get("annotate")) === true ? "on" : "off";
 
-			return { text: `mode ${mode}, debug ${debug}, annotate ${isAnnotating ? "on" : "off"}` };
+			return { text: `mode ${mode}, debug ${debug}, annotate ${annotate}` };
 		}
 
 		if (asked === "debug" || asked === "annotate") {
 			const isOn = (await $.store.get(asked)) !== true;
 			await $.store.set(asked, isOn);
-			if (asked === "annotate") isAnnotating = isOn;
 
 			return { text: `${asked} ${isOn ? "on" : "off"}` };
 		}
@@ -93,7 +90,6 @@ export const register: Register = (on) => {
 		}
 
 		await $.store.set("mode", asked);
-		isKeyMode = asked === "key";
 
 		return { text: `mode ${asked}` };
 	});
@@ -172,7 +168,8 @@ export const register: Register = (on) => {
 	});
 
 	on("ui.key", { component: "Prompt", key: "return" }, async ($, e, next) => {
-		if (!isKeyMode || e.action !== "chat:submit" || e.shift || e.meta || e.ctrl) return next(e);
+		if (e.action !== "chat:submit" || e.shift || e.meta || e.ctrl) return next(e);
+		if (parseMode(await $.store.get("mode")) !== "key") return next(e);
 
 		const box = await $.prompt.read();
 		if (box.text.trim().length < MIN_LENGTH || box.text.trimStart().startsWith("/")) return next(e);
@@ -184,9 +181,10 @@ export const register: Register = (on) => {
 	});
 
 	on("ui.render", { component: "UserMessage" }, async ($, e, next) => {
-		const rewrite = isAnnotating && isTyped(e.props.origin) ? rewrites.get(e.props.text) : undefined;
+		if (!isTyped(e.props.origin)) return next(e);
 
-		if (rewrite === undefined) return next(e);
+		const rewrite = (await read($, annotations))[e.props.text];
+		if (rewrite === undefined || (await $.store.get("annotate")) !== true) return next(e);
 
 		const { Box, Text } = $.ui.resolve(e);
 
@@ -254,7 +252,9 @@ async function rewriteAndRecord($: EngineInterface, prompt: string): Promise<Rew
 
 	const { references, text, stages } = result;
 	$.ui.log(`Rewrite: ${text}`);
-	rewrites.set(prompt, text);
+	await update($, annotations, (shown) =>
+		Object.fromEntries([...Object.entries(shown), [prompt, text] as const].slice(-MAX_ANNOTATIONS)),
+	);
 	const record: Timed = {
 		id: `${await $.session.id()}-${await $.clock.now()}`,
 		at: new Date(await $.clock.now()).toISOString(),
