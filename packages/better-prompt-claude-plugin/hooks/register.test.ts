@@ -2,7 +2,7 @@ import { expect, test } from "claude-code/testing";
 
 import { isAcceptKey, isTextChange, isWorthSuggesting } from "./register.tsx";
 import { EXTRACTED, parse } from "./schema.ts";
-import { markup, recall, remember, settle } from "./stages.ts";
+import { markup, partialMarkup, recall, remember, settle } from "./stages.ts";
 
 test("only a draft long enough to rewrite, and not a slash command, gets a suggestion", () => {
 	const cases = [
@@ -114,4 +114,16 @@ test("the rewrite cache drops the least recently used draft first", () => {
 
 	expect([...cache.keys()]).toEqual(["first", "third"]);
 	expect(recall(cache, "second")).toBe(undefined);
+});
+
+test("a rewrite still being written strikes nothing it hasn't reached yet", () => {
+	expect(partialMarkup("please fix the bugg now", "fix the bu")).toEqual([
+		{ gap: "", kind: "changed", removed: "please", added: "" },
+		{ gap: " ", kind: "same", text: "fix the" },
+		{ gap: " ", kind: "changed", removed: "", added: "bu" },
+	]);
+	expect(partialMarkup("please fix the bugg now", "fix the")).toEqual([
+		{ gap: "", kind: "changed", removed: "please", added: "" },
+		{ gap: " ", kind: "same", text: "fix the" },
+	]);
 });

@@ -4,7 +4,8 @@ import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register
 import type { Extracted, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
 import { EXTRACTED, parse } from "./schema.ts";
-import { NOTHING_EXTRACTED, extractPrompt, markup, recall, remember, settle } from "./stages.ts";
+import { NOTHING_EXTRACTED, extractPrompt, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
+import type { MarkupSegment } from "./stages.ts";
 
 const MIN_LENGTH = 12;
 const STAGE_TIMEOUT_MS = 30_000;
@@ -89,7 +90,7 @@ export const register: Register = (on) => {
 		if (offered === null) return next(e);
 
 		const { Box, Button, Text } = $.ui.resolve(e);
-		if (!offered.isComplete) return <Text dimColor>{offered.rewrite}</Text>;
+		if (!offered.isComplete) return changeMarkup(Text, partialMarkup(offered.typed, offered.rewrite));
 
 		const accept = async () => {
 			const filled = await $.prompt.fill({ text: offered.rewrite, mode: "replace" });
@@ -101,17 +102,17 @@ export const register: Register = (on) => {
 
 		return (
 			<Box gap="sm">
-				{changeMarkup(Text, offered.typed, offered.rewrite)}
+				{changeMarkup(Text, markup(offered.typed, offered.rewrite))}
 				<Button key="accept" label="Accept ↑" onPress={accept} />
 			</Box>
 		);
 	});
 };
 
-function changeMarkup(Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"], typed: string, rewrite: string) {
+function changeMarkup(Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"], segments: MarkupSegment[]) {
 	return (
 		<Text>
-			{markup(typed, rewrite).flatMap((segment, index) => [
+			{segments.flatMap((segment, index) => [
 				segment.gap,
 				...(segment.kind === "same"
 					? [<Text key={`same-${index}`}>{segment.text}</Text>]

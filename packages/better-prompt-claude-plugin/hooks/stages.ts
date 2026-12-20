@@ -139,3 +139,12 @@ export function markup(before: string, after: string): MarkupSegment[] {
 			: { gap, kind: "changed", removed: joined(segment.removed), added: joined(segment.added) };
 	});
 }
+
+export function partialMarkup(before: string, partialAfter: string): MarkupSegment[] {
+	const segments = markup(before, partialAfter);
+	const last = segments.at(-1);
+	if (last?.kind !== "changed") return segments;
+	if (last.added === "") return segments.slice(0, -1);
+
+	return [...segments.slice(0, -1), { ...last, removed: "" }];
+}
