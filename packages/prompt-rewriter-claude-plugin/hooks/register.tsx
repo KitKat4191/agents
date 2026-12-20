@@ -38,7 +38,7 @@ const annotations = atom({ plugin: "prompt-rewriter", key: "annotations" } as co
 const sentAs = atom({ plugin: "prompt-rewriter", key: "sentAs" } as const, {});
 const MAX_ANNOTATIONS = 50;
 
-type Choice = { kind: "send"; text: string } | { kind: "typed" } | { kind: "unanswered" };
+type Choice = { kind: "send"; text: string } | { kind: "unanswered" };
 type Rewritten = { id: string; text: string };
 
 let decide: ((choice: Choice) => void) | undefined;
@@ -148,10 +148,6 @@ export const register: Register = (on) => {
 
 						return next({ ...e, text: choice.text });
 					}
-					case "typed":
-						await rateRewrite($, rewritten.id, "bad", e.text).catch(() => {});
-
-						return next(e);
 					case "unanswered":
 						return withNote();
 				}
@@ -228,7 +224,7 @@ export const register: Register = (on) => {
 
 			return (
 				<Box flexDirection="column">
-					<Text dimColor>Rewrite: edit it if you like, then send</Text>
+					<Text dimColor>Rewrite</Text>
 					<Input
 						key="rewrite"
 						value={draft ?? reviewing.rewrite}
@@ -240,10 +236,6 @@ export const register: Register = (on) => {
 						}}
 						onSubmit={send}
 					/>
-					<Box gap="sm">
-						<Button key="send" label="Send" onPress={() => send(draft ?? reviewing.rewrite)} />
-						<Button key="typed" label="Send as typed" onPress={() => decide?.({ kind: "typed" })} />
-					</Box>
 				</Box>
 			);
 		}
