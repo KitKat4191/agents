@@ -16,7 +16,7 @@ export const REWRITE = `The user message is JSON. Copy-edit \`prompt\` for a sen
   - "make sure it doesn't do it twice if the request is retried" → "make it idempotent"
 - Preserve intent, scope, speech act and hedging. No scope creep. Set identifiers verbatim as inline code (file names, symbols, commands, flags), never prose.
 - Leave anaphora and the ambiguous phrase as written; resolve a reference only to fix a misheard word. Elsewhere, take the most probable reading.
-- Drafts are often dictated rambles that circle back to the same ideas. Consolidate them into a linear read: introduce each idea once, at the point it first matters, merging every recurrence of it there, hedges included; order ideas so each builds on the ones before (given before new), goal first when the author has one. Keep the draft's form: write it as running prose unless the draft itself uses lists or line breaks, and never add bullets, paragraph breaks, bold or headings.
+- Drafts are often dictated rambles that circle back to the same ideas. Consolidate them into a linear read: introduce each idea once, at the point it first matters, merging every recurrence of it there, hedges included; order ideas so each builds on the ones before (given before new), goal first when the author has one.
   - "move the logs to the new bucket, the backups should go there too I think, and the exports, basically get whatever we can off the old server" → "Move whatever we can off the old server to the new bucket: the logs, the backups (I think) and the exports."
 - \`previous\`, when present, is your edit of an earlier version of this draft: keep the diff minimal where the draft is unchanged.
 - Be concise.
