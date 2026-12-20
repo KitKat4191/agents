@@ -10,7 +10,7 @@ import type {
 import type { Extracted, Rating, Rewrite } from "../types";
 import { NOTHING_EXTRACTED, extractPrompt, parseExtracted, rewritePrompt, settle } from "./stages";
 
-const MODES = ["context", "replace", "off"] as const;
+const MODES = ["context", "replace", "review", "off"] as const;
 type Mode = (typeof MODES)[number];
 
 const MIN_LENGTH = 12;
@@ -22,6 +22,7 @@ type Stages = { references?: Stage; rewrite: Stage };
 type Timed = Rewrite & { stages: Stages };
 
 const unrated = atom({ plugin: "prompt-rewriter", key: "unrated" } as const, null);
+const awaitingReview = atom({ plugin: "prompt-rewriter", key: "awaitingReview" } as const, false);
 
 export function isWorthRewriting(e: PromptSubmitInput): boolean {
 	const isTyped = e.origin.kind === "composer" || e.origin.kind === "bridge";
@@ -37,7 +38,7 @@ export const register: Register = (on) => {
 	on("session.start", async ($, e, next) => {
 		await $.command.register({
 			name: "rewriter",
-			description: "Prompt rewriter: context (default), replace or off; debug toggles showing stage 1's JSON",
+			description: "Prompt rewriter: context (default), replace, review or off; debug toggles showing stage 1's JSON",
 		});
 
 		return next(e);
@@ -71,6 +72,13 @@ export const register: Register = (on) => {
 
 	on("prompt.submit", async ($, e, next) => {
 		const mode = parseMode(await $.store.get("mode"));
+		const isTyped = e.origin.kind === "composer" || e.origin.kind === "bridge";
+
+		if (isTyped && !e.command && (await read($, awaitingReview))) {
+			await update($, awaitingReview, () => false);
+
+			return next(e);
+		}
 
 		if (mode === "off" || !isWorthRewriting(e)) {
 			return next(e);
@@ -106,6 +114,18 @@ export const register: Register = (on) => {
 
 		if (mode === "replace") {
 			return next({ ...e, text });
+		}
+
+		if (mode === "review") {
+			const filled = await $.prompt.fill({ text });
+
+			if (filled.isFilled) {
+				await update($, awaitingReview, () => true);
+
+				return { drop: "Rewrite is in the prompt box: edit it, or press Enter to send it" };
+			}
+
+			$.ui.log(`Review unavailable (${filled.refusal ?? "refused"}): sent with the rewrite beside it`);
 		}
 
 		const note = `The prompt above, rewritten for precision by the prompt-rewriter mod, with misheard words corrected and any reading the user picked settled. It is a reading of what they meant: where it asks for something their own words don't, their words win.\n\n${text}`;
