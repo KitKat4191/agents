@@ -36,6 +36,7 @@ declare module "claude-code" {
 		"prompt-rewriter": { unrated: Unrated | null; awaitingReview: boolean; underReview: { typed: string; rewrite: string } | null;
 			annotations: Record<string, string>;
 			sentAs: Record<string, string>;
+			suggestion: { id: string; typed: string; rewrite: string } | null;
 		};
 	}
 }

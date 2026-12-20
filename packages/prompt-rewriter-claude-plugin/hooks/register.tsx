@@ -7,7 +7,7 @@ import type {
 	Register,
 } from "claude-code";
 
-import type { Extracted, Rating, Rewrite } from "../types";
+import type { Extracted, Rating, Rewrite, Unrated } from "../types";
 import {
 	NOTHING_EXTRACTED,
 	parseRewrite,
@@ -20,13 +20,14 @@ import {
 	wordDiff,
 } from "./stages";
 
-const MODES = ["context", "replace", "fill", "paint", "band", "resubmit", "ask", "key", "off"] as const;
+const MODES = ["context", "replace", "fill", "paint", "band", "resubmit", "pause", "ask", "key", "off"] as const;
 type Mode = (typeof MODES)[number];
 
 const MIN_LENGTH = 12;
 const STAGE_TIMEOUT_MS = 30_000;
 const MAX_QUESTIONS = 1;
 const REVIEW_TIMEOUT_MS = 120_000;
+const PAUSE_MS = 2_000;
 
 type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffort };
 type Stages = { references?: Stage; rewrite: Stage };
@@ -36,6 +37,7 @@ const unrated = atom({ plugin: "prompt-rewriter", key: "unrated" } as const, nul
 const awaitingReview = atom({ plugin: "prompt-rewriter", key: "awaitingReview" } as const, false);
 const underReview = atom({ plugin: "prompt-rewriter", key: "underReview" } as const, null);
 const annotations = atom({ plugin: "prompt-rewriter", key: "annotations" } as const, {});
+const suggestion = atom({ plugin: "prompt-rewriter", key: "suggestion" } as const, null);
 const sentAs = atom({ plugin: "prompt-rewriter", key: "sentAs" } as const, {});
 const MAX_ANNOTATIONS = 50;
 
@@ -45,6 +47,8 @@ type Rewritten = { id: string; text: string };
 let decide: ((choice: Choice) => void) | undefined;
 let draft: string | undefined;
 let resubmitting: { id: string; rewrite: string } | undefined;
+let typingGeneration = 0;
+let used: Unrated | undefined;
 
 const NOTE_PREFIX =
 	"The prompt above, rewritten for precision by the prompt-rewriter mod, with misheard words corrected and any reading the user picked settled. It is a reading of what they meant: where it asks for something their own words don't, their words win.";
@@ -66,7 +70,7 @@ export const register: Register = (on) => {
 		await $.command.register({
 			name: "rewriter",
 			description:
-				"Prompt rewriter: context (default), replace, fill, paint, band, resubmit, ask, key or off; debug and annotate toggle",
+				"Prompt rewriter: context (default), replace, fill, paint, band, resubmit, pause, ask, key or off; debug and annotate toggle",
 		});
 
 		return next(e);
@@ -103,6 +107,19 @@ export const register: Register = (on) => {
 		const mode = parseMode(await $.store.get("mode"));
 		if (isTyped(e.origin) && !e.command && (await read($, awaitingReview))) {
 			await update($, awaitingReview, () => false);
+
+			return next(e);
+		}
+
+		if (mode === "pause") {
+			const taken = used;
+			used = undefined;
+			typingGeneration++;
+			await update($, suggestion, () => null);
+			if (taken !== undefined && isTyped(e.origin)) {
+				const isUnchanged = e.text.trim() === taken.rewrite.trim();
+				await rateRewrite($, taken.id, isUnchanged ? "good" : "bad", isUnchanged ? undefined : e.text).catch(() => {});
+			}
 
 			return next(e);
 		}
@@ -226,23 +243,13 @@ export const register: Register = (on) => {
 
 	on("prompt.edit", async ($, e, next) => {
 		const result = await next(e);
-		probe($, {
-			event: "prompt.edit",
-			origin: e.origin.kind,
-			key: e.key?.key,
-			start: e.start,
-			end: e.end,
-			inserted: e.inputText.length,
-			length: result.text.length,
-		});
+		const generation = ++typingGeneration;
+		if (!isTyped(e.origin) || parseMode(await $.store.get("mode")) !== "pause") return result;
+
+		await update($, suggestion, () => null);
+		void suggestAfterPause($, generation);
 
 		return result;
-	});
-
-	on("prompt.change", async ($, e, next) => {
-		probe($, { event: "prompt.change", origin: e.origin.kind, length: e.text.length });
-
-		return next(e);
 	});
 
 	on("ui.input", { element: "rewrite" }, async ($, e, next) => {
@@ -283,26 +290,33 @@ export const register: Register = (on) => {
 						}}
 						onSubmit={send}
 					/>
-					<Text>
-						{markup(reviewing.typed, reviewing.rewrite).flatMap((segment, index) => [
-							segment.gap,
-							...(segment.kind === "same"
-								? [<Text key={`same-${index}`}>{segment.text}</Text>]
-								: [
-										segment.removed === "" ? "" : (
-											<Text key={`removed-${index}`} color="error" strikethrough>
-												{segment.removed}
-											</Text>
-										),
-										segment.removed !== "" && segment.added !== "" ? " " : "",
-										segment.added === "" ? "" : (
-											<Text key={`added-${index}`} backgroundColor="diffAddedDimmed">
-												{segment.added}
-											</Text>
-										),
-									]),
-						].filter((part) => part !== ""))}
-					</Text>
+					{changeMarkup(Text, reviewing.typed, reviewing.rewrite)}
+				</Box>
+			);
+		}
+
+		const offered = await read($, suggestion);
+		if (offered !== null) {
+			const take = async () => {
+				const filled = await $.prompt.fill({ text: offered.rewrite, mode: "replace" });
+				if (!filled.isFilled) return;
+				used = { id: offered.id, rewrite: offered.rewrite };
+				typingGeneration++;
+				await update($, suggestion, () => null);
+			};
+			const dismiss = async () => {
+				await update($, suggestion, () => null);
+				await rateRewrite($, offered.id, "bad").catch(() => {});
+			};
+
+			return (
+				<Box flexDirection="column">
+					<Box gap="sm">
+						<Text dimColor>Rewrite</Text>
+						<Button key="use" label="Use" onPress={take} />
+						<Button key="dismiss" label="Dismiss" onPress={dismiss} />
+					</Box>
+					{changeMarkup(Text, offered.typed, offered.rewrite)}
 				</Box>
 			);
 		}
@@ -422,19 +436,45 @@ async function reviewDraft($: EngineInterface, typed: string): Promise<void> {
 	}
 }
 
-const probed: Record<string, unknown>[] = [];
-let probeWrite = Promise.resolve();
+function changeMarkup(Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"], typed: string, rewrite: string) {
+	return (
+		<Text>
+			{markup(typed, rewrite).flatMap((segment, index) => [
+				segment.gap,
+				...(segment.kind === "same"
+					? [<Text key={`same-${index}`}>{segment.text}</Text>]
+					: [
+							segment.removed === "" ? "" : (
+								<Text key={`removed-${index}`} color="error" strikethrough>
+									{segment.removed}
+								</Text>
+							),
+							segment.removed !== "" && segment.added !== "" ? " " : "",
+							segment.added === "" ? "" : (
+								<Text key={`added-${index}`} backgroundColor="diffAddedDimmed">
+									{segment.added}
+								</Text>
+							),
+						]),
+			].filter((part) => part !== ""))}
+		</Text>
+	);
+}
 
-function probe($: EngineInterface, entry: Record<string, unknown>): void {
-	probed.push({ at: new Date().toISOString(), ...entry });
-	probeWrite = probeWrite
-		.then(async () => {
-			const { CLAUDE_PLUGIN_DATA: dataDir } = await $.process.hookEnv();
-			if (dataDir === undefined) return;
-			await $.fs.write(`${dataDir}/typing-probe.json.tmp`, `${JSON.stringify(probed)}\n`);
-			await $.fs.rename(`${dataDir}/typing-probe.json.tmp`, `${dataDir}/typing-probe.json`);
-		})
-		.catch(() => {});
+async function suggestAfterPause($: EngineInterface, generation: number): Promise<void> {
+	await $.clock.sleep(PAUSE_MS);
+	if (generation !== typingGeneration) return;
+
+	const box = await $.prompt.read();
+	const typed = box.text;
+	if (typed.trim().length < MIN_LENGTH || typed.trimStart().startsWith("/")) return;
+
+	const rewritten = await rewriteAndRecord($, typed);
+	if (rewritten === undefined || generation !== typingGeneration) return;
+	if ((await $.prompt.read()).text !== typed) return;
+	if (rewritten.text.trim() === typed.trim()) return;
+
+	await update($, suggestion, () => ({ id: rewritten.id, typed, rewrite: rewritten.text }));
 }
 
 async function recordPath($: EngineInterface, id: string): Promise<string> {
