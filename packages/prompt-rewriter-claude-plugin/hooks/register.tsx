@@ -34,6 +34,7 @@ const unrated = atom({ plugin: "prompt-rewriter", key: "unrated" } as const, nul
 const awaitingReview = atom({ plugin: "prompt-rewriter", key: "awaitingReview" } as const, false);
 const underReview = atom({ plugin: "prompt-rewriter", key: "underReview" } as const, null);
 const annotations = atom({ plugin: "prompt-rewriter", key: "annotations" } as const, {});
+const sentAs = atom({ plugin: "prompt-rewriter", key: "sentAs" } as const, {});
 const MAX_ANNOTATIONS = 50;
 
 type Choice = { kind: "send"; text: string } | { kind: "typed" } | { kind: "unanswered" };
@@ -140,6 +141,10 @@ export const register: Register = (on) => {
 							() => {},
 						);
 
+						await update($, sentAs, (sent) =>
+							Object.fromEntries([...Object.entries(sent), [e.text, choice.text] as const].slice(-MAX_ANNOTATIONS)),
+						);
+
 						return next({ ...e, text: choice.text });
 					}
 					case "typed":
@@ -191,6 +196,12 @@ export const register: Register = (on) => {
 
 	on("ui.render", { component: "UserMessage" }, async ($, e, next) => {
 		if (!isTyped(e.props.origin)) return next(e);
+
+		const sent = (await read($, sentAs))[e.props.text];
+		if ((await $.store.get("debug")) === true) {
+			$.ui.log(`UserMessage asked (${e.surface}): "${e.props.text.slice(0, 40)}"${sent === undefined ? "" : ", swapping in what was sent"}`);
+		}
+		if (sent !== undefined) return next({ ...e, props: { ...e.props, text: sent } });
 
 		const rewrite = (await read($, annotations))[e.props.text];
 		if (rewrite === undefined || (await $.store.get("annotate")) !== true) return next(e);

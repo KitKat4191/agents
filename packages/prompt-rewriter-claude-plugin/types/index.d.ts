@@ -35,6 +35,7 @@ declare module "claude-code" {
 	interface PluginState {
 		"prompt-rewriter": { unrated: Unrated | null; awaitingReview: boolean; underReview: { rewrite: string } | null;
 			annotations: Record<string, string>;
+			sentAs: Record<string, string>;
 		};
 	}
 }
