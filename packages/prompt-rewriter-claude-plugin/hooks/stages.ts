@@ -1,14 +1,10 @@
-import type { Ambiguity, Change, Correction, Extracted, Reference } from "../types";
-import { EXPLAIN, EXTRACT, REWRITE } from "./prompts.ts";
+import type { Ambiguity, Correction, Extracted, Reference } from "../types";
+import { EXTRACT, REWRITE } from "./prompts.ts";
 
 export const NOTHING_EXTRACTED: Extracted = { references: [], ambiguities: [], identifiers: [], corrections: [] };
 
 export function extractPrompt(text: string): string {
 	return `${EXTRACT}\n\n<newest-message>\n${text}\n</newest-message>`;
-}
-
-export function explainPrompt(typed: string, rewrite: string): string {
-	return `${EXPLAIN}\n\n<typed>\n${typed}\n</typed>\n\n<rewrite>\n${rewrite}\n</rewrite>`;
 }
 
 export function rewritePrompt(text: string, references: Extracted): string {
@@ -27,25 +23,6 @@ export function parseRewrite(reply: string): string | undefined {
 	const text = lastElement(reply, "rewrite");
 
 	return text === "" ? undefined : text;
-}
-
-export function parseChanges(reply: string): Change[] {
-	const listed = lastElement(reply, "changes");
-	if (listed === undefined) return [];
-
-	let value: unknown;
-	try {
-		value = JSON.parse(listed);
-	} catch {
-		return [];
-	}
-
-	return Array.isArray(value)
-		? value.filter(
-				(change): change is Change =>
-					isRecord(change) && isText(change.typed) && isText(change.rewritten) && isText(change.why),
-			)
-		: [];
 }
 
 export function parseExtracted(reply: string): Extracted | undefined {

@@ -1,7 +1,7 @@
 import { expect, test } from "claude-code/testing";
 
 import { isWorthRewriting } from "./register.tsx";
-import { diffDecorations, parseChanges, parseExtracted, parseRewrite, settle, wordDiff } from "./stages.ts";
+import { diffDecorations, parseExtracted, parseRewrite, settle, wordDiff } from "./stages.ts";
 
 const typed = {
 	text: "make it so retries never charge the card twice",
@@ -88,17 +88,4 @@ test("only the last <rewrite> element of the reply is the rewrite", () => {
 	];
 
 	for (const [reply, expected] of cases) expect(parseRewrite(reply)).toBe(expected);
-});
-
-test("the changes are read from the last <changes> element, keeping well-formed entries", () => {
-	const kept = { typed: "rewritter", rewritten: "rewriter", why: "misspelling" };
-	const cases: [string, unknown][] = [
-		[`<rewrite>x</rewrite><changes>[${JSON.stringify(kept)}]</changes>`, [kept]],
-		[`<changes>[]</changes> on second thought <changes>[${JSON.stringify(kept)}, {"typed": "a"}]</changes>`, [kept]],
-		["<rewrite>x</rewrite>", []],
-		["<changes>not json</changes>", []],
-		[`<changes>${JSON.stringify(kept)}</changes>`, []],
-	];
-
-	for (const [reply, expected] of cases) expect(parseChanges(reply)).toEqual(expected);
 });

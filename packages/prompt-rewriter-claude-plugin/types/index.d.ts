@@ -12,8 +12,6 @@ export type Ambiguity = { phrase: string; readings: string[] };
 
 export type Correction = { meant: string; typed: string };
 
-export type Change = { typed: string; rewritten: string; why: string };
-
 export type Extracted = {
 	references: Reference[];
 	ambiguities: Ambiguity[];
@@ -27,7 +25,6 @@ export type Rewrite = {
 	prompt: string;
 	references: Extracted;
 	rewrite: string;
-	changes?: Change[];
 	rating?: Rating;
 	sent?: string;
 };
@@ -36,7 +33,7 @@ export type Unrated = { id: string; rewrite: string };
 
 declare module "claude-code" {
 	interface PluginState {
-		"prompt-rewriter": { unrated: Unrated | null; awaitingReview: boolean; underReview: { rewrite: string; changes: Change[] | undefined } | null;
+		"prompt-rewriter": { unrated: Unrated | null; awaitingReview: boolean; underReview: { typed: string; rewrite: string } | null;
 			annotations: Record<string, string>;
 			sentAs: Record<string, string>;
 		};

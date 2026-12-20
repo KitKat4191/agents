@@ -7,11 +7,9 @@ import type {
 	Register,
 } from "claude-code";
 
-import type { Change, Extracted, Rating, Rewrite } from "../types";
+import type { Extracted, Rating, Rewrite } from "../types";
 import {
 	NOTHING_EXTRACTED,
-	explainPrompt,
-	parseChanges,
 	parseRewrite,
 	diffDecorations,
 	extractPrompt,
@@ -135,7 +133,7 @@ export const register: Register = (on) => {
 
 			case "band": {
 				await update($, unrated, () => null);
-				const choice = await awaitChoice($, text, () => explain($, rewritten.id, e.text, text));
+				const choice = await awaitChoice($, e.text, text);
 
 				switch (choice.kind) {
 					case "send": {
@@ -238,12 +236,23 @@ export const register: Register = (on) => {
 						}}
 						onSubmit={send}
 					/>
-					{reviewing.changes === undefined ? <Text dimColor>Explaining the changes…</Text> : null}
-					{(reviewing.changes ?? []).map((change, index) => (
-						<Text key={`change-${index}`} dimColor>
-							{`${change.typed} → ${change.rewritten}: ${change.why}`}
-						</Text>
-					))}
+					<Text>
+						{wordDiff(reviewing.typed, reviewing.rewrite).map((run, index) =>
+							run.kind === "same" ? (
+								<Text key={`run-${index}`} dimColor>
+									{run.text}
+								</Text>
+							) : run.kind === "removed" ? (
+								<Text key={`run-${index}`} color="error" strikethrough>
+									{run.text}
+								</Text>
+							) : (
+								<Text key={`run-${index}`} backgroundColor="diffAdded">
+									{run.text}
+								</Text>
+							),
+						)}
+					</Text>
 				</Box>
 			);
 		}
@@ -318,22 +327,13 @@ async function putInBox($: EngineInterface, typed: string, rewrite: string, isPa
 	return true;
 }
 
-async function awaitChoice(
-	$: EngineInterface,
-	rewrite: string,
-	explained: () => Promise<Change[] | undefined>,
-): Promise<Choice> {
+async function awaitChoice($: EngineInterface, typed: string, rewrite: string): Promise<Choice> {
 	decide?.({ kind: "unanswered" });
 	draft = undefined;
 	const chosen = new Promise<Choice>((resolve) => {
 		decide = resolve;
 	});
-	await update($, underReview, () => ({ rewrite, changes: undefined }));
-	void explained()
-		.catch(() => undefined)
-		.then((changes) =>
-		update($, underReview, (shown) => (shown?.rewrite === rewrite ? { rewrite, changes: changes ?? [] } : shown)),
-	);
+	await update($, underReview, () => ({ typed, rewrite }));
 	$.ui.status("Prompt rewriter: waiting for your choice…");
 	const stop = new AbortController();
 	void $.clock.sleep(REVIEW_TIMEOUT_MS, { signal: stop.signal }).then(
@@ -383,28 +383,6 @@ async function save($: EngineInterface, record: Rewrite): Promise<void> {
 	const path = await recordPath($, record.id);
 	await $.fs.write(`${path}.tmp`, `${JSON.stringify(record, null, 2)}\n`);
 	await $.fs.rename(`${path}.tmp`, path);
-}
-
-async function explain(
-	$: EngineInterface,
-	id: string,
-	typed: string,
-	rewrite: string,
-): Promise<Change[] | undefined> {
-	const explained = await $.model.complete({
-		model: await $.session.model(),
-		prompt: explainPrompt(typed, rewrite),
-		effort: "low",
-		timeoutMs: STAGE_TIMEOUT_MS,
-	});
-	if (!explained.isAnswered) return undefined;
-
-	const changes = parseChanges(explained.text);
-	const path = await recordPath($, id);
-	const record = JSON.parse(await $.fs.read(path)) as Rewrite;
-	await save($, { ...record, changes }).catch(() => {});
-
-	return changes;
 }
 
 async function rateRewrite($: EngineInterface, id: string, rating: Rating, sent?: string): Promise<void> {
