@@ -9,7 +9,7 @@ import { NOTHING_EXTRACTED, extractPrompt, markup, recall, remember, settle } fr
 const MIN_LENGTH = 12;
 const STAGE_TIMEOUT_MS = 30_000;
 const MAX_QUESTIONS = 1;
-const PAUSE_MS = 2_000;
+const PAUSE_MS = 500;
 const CACHED_REWRITES = 32;
 
 type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffort };
@@ -20,6 +20,7 @@ type Taken = { id: string; rewrite: string };
 const suggestion = atom({ plugin: "better-prompt", key: "suggestion" } as const, null);
 
 let typingGeneration = 0;
+let running: AbortController | undefined;
 let taken: Taken | undefined;
 const recentRewrites = new Map<string, Taken>();
 
@@ -57,6 +58,7 @@ export const register: Register = (on) => {
 		if (!isTextChange(e)) return result;
 
 		const generation = ++typingGeneration;
+		running?.abort();
 		if (!isTyped(e.origin)) return result;
 
 		await update($, suggestion, () => null);
@@ -69,6 +71,7 @@ export const register: Register = (on) => {
 		const accepted = taken;
 		taken = undefined;
 		typingGeneration++;
+		running?.abort();
 		await update($, suggestion, () => null);
 
 		if (accepted !== undefined && isTyped(e.origin)) {
@@ -139,7 +142,9 @@ async function suggestAfterPause($: EngineInterface, generation: number): Promis
 	const typed = (await $.prompt.read()).text;
 	if (!isWorthSuggesting(typed)) return;
 
-	const rewritten = recall(recentRewrites, typed) ?? (await rewriteAndRecord($, typed));
+	const run = new AbortController();
+	running = run;
+	const rewritten = recall(recentRewrites, typed) ?? (await rewriteAndRecord($, typed, run.signal));
 	if (rewritten === undefined) return;
 	remember(recentRewrites, typed, rewritten, CACHED_REWRITES);
 	await offer($, generation, typed, rewritten);
@@ -153,9 +158,9 @@ async function offer($: EngineInterface, generation: number, typed: string, rewr
 	await update($, suggestion, () => ({ id: rewritten.id, typed, rewrite: rewritten.rewrite }));
 }
 
-async function rewriteAndRecord($: EngineInterface, prompt: string): Promise<Taken | undefined> {
+async function rewriteAndRecord($: EngineInterface, prompt: string, signal: AbortSignal): Promise<Taken | undefined> {
 	$.ui.status("Rewriting prompt…");
-	const result = await rewrite($, prompt).catch((error: unknown) => {
+	const result = await rewrite($, prompt, signal).catch((error: unknown) => {
 		$.ui.log(`Rewrite failed (${String(error)})`);
 
 		return undefined;
@@ -201,8 +206,10 @@ async function rateRewrite($: EngineInterface, id: string, rating: Rating, sent?
 async function rewrite(
 	$: EngineInterface,
 	text: string,
+	signal: AbortSignal,
 ): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
 	const stop = new AbortController();
+	signal.addEventListener("abort", () => stop.abort());
 	void $.clock.sleep(STAGE_TIMEOUT_MS, { signal: stop.signal }).then(
 		() => stop.abort(),
 		() => {},
@@ -215,6 +222,7 @@ async function rewrite(
 			? { ms: (await $.clock.now()) - forkedAt, usage: extracted.usage, effort: extracted.effort }
 			: undefined;
 
+	if (signal.aborted) return undefined;
 	if (!extracted.isAnswered && extracted.reason !== "nothing-to-fork") {
 		$.ui.log(`References skipped (${extracted.reason})`);
 	}
@@ -248,7 +256,8 @@ async function rewrite(
 		schema: REWRITTEN,
 		effort: "low",
 		timeoutMs: STAGE_TIMEOUT_MS,
-	});
+	}, { signal });
+	if (signal.aborted) return undefined;
 
 	if (!rewritten.isAnswered) {
 		$.ui.log(`No rewrite (${rewritten.reason})`);
