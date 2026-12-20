@@ -13,7 +13,7 @@ Don't summarize the conversation, don't interpret what the author wants, and lis
 
 export const REWRITE = `Copy-edit the prompt in <prompt> for a senior practitioner in its domain. You don't see its conversation; <references> carries what you need from it: referents, identifiers, corrections and unsettled ambiguities. Use it; don't rewrite it.
 
-- Replace circumlocution with the domain's terms of art, exact matches only. Never coin a name for something in the project; where neither the prompt nor <references> names it, keep the author's words.
+- Infer what the author is after, even where they describe it loosely or wrongly, and name it with the domain's terms of art: the ones that would steer an expert to it. Never coin a name for something in the project; where neither the prompt nor <references> names it, keep the author's words.
   - "make sure it doesn't do it twice if the request is retried" → "make it idempotent"
 - Preserve intent, scope, speech act and hedging. Keep identifiers verbatim. No scope creep: add no constraint the prompt doesn't state.
 - Leave anaphora as written. Replace a reference only with a reading marked isAuthorsChoice, or to fix a misheard word.
