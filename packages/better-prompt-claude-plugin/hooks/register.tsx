@@ -4,7 +4,7 @@ import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register
 import type { Extracted, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
 import { EXTRACTED, REWRITTEN, parse } from "./schema.ts";
-import { NOTHING_EXTRACTED, extractPrompt, settle } from "./stages.ts";
+import { NOTHING_EXTRACTED, extractPrompt, markup, settle } from "./stages.ts";
 
 const MIN_LENGTH = 12;
 const STAGE_TIMEOUT_MS = 30_000;
@@ -74,11 +74,48 @@ export const register: Register = (on) => {
 		const offered = await read($, suggestion);
 		if (offered === null) return next(e);
 
-		const { Text } = $.ui.resolve(e);
+		const { Box, Button, Text } = $.ui.resolve(e);
+		const accept = async () => {
+			const filled = await $.prompt.fill({ text: offered.rewrite, mode: "replace" });
+			if (!filled.isFilled) return;
+			taken = { id: offered.id, rewrite: offered.rewrite };
+			typingGeneration++;
+			await update($, suggestion, () => null);
+		};
 
-		return <Text dimColor>{offered.rewrite}</Text>;
+		return (
+			<Box gap="sm">
+				{changeMarkup(Text, offered.typed, offered.rewrite)}
+				<Button key="accept" label="Accept" onPress={accept} />
+			</Box>
+		);
 	});
 };
+
+function changeMarkup(Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"], typed: string, rewrite: string) {
+	return (
+		<Text>
+			{markup(typed, rewrite).flatMap((segment, index) => [
+				segment.gap,
+				...(segment.kind === "same"
+					? [<Text key={`same-${index}`}>{segment.text}</Text>]
+					: [
+							segment.removed === "" ? "" : (
+								<Text key={`removed-${index}`} color="error" strikethrough>
+									{segment.removed}
+								</Text>
+							),
+							segment.removed !== "" && segment.added !== "" ? " " : "",
+							segment.added === "" ? "" : (
+								<Text key={`added-${index}`} backgroundColor="diffAddedDimmed">
+									{segment.added}
+								</Text>
+							),
+						]),
+			].filter((part) => part !== ""))}
+		</Text>
+	);
+}
 
 async function suggestAfterPause($: EngineInterface, generation: number): Promise<void> {
 	await $.clock.sleep(PAUSE_MS);

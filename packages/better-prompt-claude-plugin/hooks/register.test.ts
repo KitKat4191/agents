@@ -2,7 +2,7 @@ import { expect, test } from "claude-code/testing";
 
 import { isWorthSuggesting } from "./register.tsx";
 import { EXTRACTED, parse } from "./schema.ts";
-import { settle } from "./stages.ts";
+import { markup, settle } from "./stages.ts";
 
 test("only a draft long enough to rewrite, and not a slash command, gets a suggestion", () => {
 	const cases = [
@@ -51,4 +51,23 @@ test("a picked reading settles its own ambiguity as the author's choice", () => 
 		identifiers: [],
 		corrections: [],
 	});
+});
+
+test("markup groups an edit into whole phrases, absorbing a match no longer than the edits around it", () => {
+	expect(markup("please fix the bugg now", "fix the bug now")).toEqual([
+		{ gap: "", kind: "changed", removed: "please", added: "" },
+		{ gap: " ", kind: "same", text: "fix the" },
+		{ gap: " ", kind: "changed", removed: "bugg", added: "bug" },
+		{ gap: " ", kind: "same", text: "now" },
+	]);
+	expect(markup("the cat sat on the mat today", "a dog sat by a rug today")).toEqual([
+		{ gap: "", kind: "changed", removed: "the cat sat on the mat", added: "a dog sat by a rug" },
+		{ gap: " ", kind: "same", text: "today" },
+	]);
+	expect(markup("https://example.com/a.png\nit's too long right", "https://example.com/a.png\nIt's too long.")).toEqual([
+		{ gap: "", kind: "same", text: "https://example.com/a.png\n" },
+		{ gap: "", kind: "changed", removed: "it's", added: "It's" },
+		{ gap: " ", kind: "same", text: "too long" },
+		{ gap: " ", kind: "changed", removed: "right", added: "." },
+	]);
 });
