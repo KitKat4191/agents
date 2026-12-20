@@ -1,4 +1,4 @@
 {
-	"description": "Rewrites each typed prompt in two stages, asks about a phrase with two readings, and logs each rewrite with a rating row above the prompt",
+	"description": "Suggests a rewrite of the draft above the prompt box when typing pauses, and logs each rewrite rated by what is sent",
 	"modules": ["./register.tsx"]
 }

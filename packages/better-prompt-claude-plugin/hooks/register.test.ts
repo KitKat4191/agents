@@ -28,8 +28,7 @@ test("stage 1's reply is read only when it matches the extract schema whole", ()
 		],
 		['{"references": [], "ambiguities": [], "identifiers": []}', undefined],
 		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": [{"meant": "find"}]}', undefined],
-		['{"references": [], "ambiguities": [{"phrase": "it", "readings": ["only one"]}], "identifiers": [], "corrections": []}', undefined],
-		['{"references": [], "ambiguities": [{"phrase": "it", "readings": ["a", "b", "c", "d", "e"]}], "identifiers": [], "corrections": []}', undefined],
+		['{"references": [], "ambiguities": [{"readings": ["a", "b"]}], "identifiers": [], "corrections": []}', undefined],
 		['{"references": [{"phrase": "it", "refersTo": "x", "isOutsideConversation": false}], "ambiguities": [], "identifiers": [], "corrections": []}', undefined],
 		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": [], "summary": "x"}', undefined],
 		["References: none", undefined],
@@ -134,7 +133,7 @@ test("a refreshed extraction counts as new only when it covers a phrase the used
 		references: [{ phrase: "it", refersTo: "deploy.sh, the script" }],
 		identifiers: ["deploy.sh", "main"],
 	};
-	const asksMore = { ...used, ambiguities: [{ phrase: "the bucket", readings: ["logs", "backups"] }] };
+	const asksMore = { ...used, ambiguities: [{ phrase: "the bucket" }] };
 	const correctsMore = { ...used, corrections: [...used.corrections, { typed: "pull you me", meant: "Pulumi" }] };
 
 	expect(findsSomethingNew(used, reworded)).toBe(false);

@@ -2,7 +2,7 @@
 	"$schema": "https://schemastore.org/claude-code-plugin-manifest.json",
 	"name": "better-prompt",
 	"version": "0.2.0",
-	"description": "Suggests a sharper version of your prompt when you pause typing, in its domain's precise terms; Tab takes it",
+	"description": "Suggests a sharper version of your prompt when you pause typing, in its domain's precise terms; Accept or the up arrow takes it",
 	"author": {
 		"name": "Aries Clark",
 		"email": "me@ariesclark.com"

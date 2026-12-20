@@ -18,13 +18,13 @@ real file the agent reads on demand, beside a scratch directory of its own.
 
 Better prompt. Pause while typing a prompt and a sharper version of it appears above the prompt box,
 put into its domain's precise terms: a fork of the session names what its words point to, a fresh
-completion rewrites it from that alone, and a phrase with two readings that lead to different work is
-asked about first. Tab takes the suggestion. Each rewrite is saved, rated by what you send: taken
+completion streams the rewrite from that alone, drawn as a diff against your draft. Accept, or the up
+arrow at the end of the draft, takes it. Each rewrite is saved, rated by what you send: taken
 unchanged is good, edited is bad with your edit kept, so live use becomes the test set.
 
 | | |
 | --- | --- |
-| [`better-prompt-claude-plugin`](packages/better-prompt-claude-plugin) | The Claude Code plugin: suggests on a 2-second pause, Tab takes the suggestion; rewrites are saved under the plugin's data folder |
+| [`better-prompt-claude-plugin`](packages/better-prompt-claude-plugin) | The Claude Code plugin: suggests on a half-second pause, Accept or the up arrow takes the suggestion; rewrites are saved under the plugin's data folder |
 
 ```sh
 pnpm install && pnpm -r build && pnpm -r test

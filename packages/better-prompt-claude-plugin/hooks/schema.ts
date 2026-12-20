@@ -3,7 +3,7 @@ import type { Extracted } from "../types";
 export type Schema =
 	| { readonly type: "string" }
 	| { readonly const: true }
-	| { readonly type: "array"; readonly items: Schema; readonly minItems?: number; readonly maxItems?: number }
+	| { readonly type: "array"; readonly items: Schema }
 	| {
 			readonly type: "object";
 			readonly properties: { readonly [key: string]: Schema };
@@ -44,8 +44,8 @@ export const EXTRACTED = {
 			type: "array",
 			items: {
 				type: "object",
-				properties: { phrase: text, readings: { type: "array", items: text, minItems: 2, maxItems: 4 } },
-				required: ["phrase", "readings"],
+				properties: { phrase: text },
+				required: ["phrase"],
 				additionalProperties: false,
 			},
 		},
@@ -80,8 +80,6 @@ export function conformsTo<const S extends Schema>(schema: S, value: unknown): v
 		case "array":
 			return (
 				Array.isArray(value) &&
-				value.length >= (schema.minItems ?? 0) &&
-				value.length <= (schema.maxItems ?? Number.POSITIVE_INFINITY) &&
 				value.every((item) => conformsTo(schema.items, item))
 			);
 

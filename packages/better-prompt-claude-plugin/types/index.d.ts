@@ -7,7 +7,7 @@ export type Reference = {
 	isOutsideConversation?: true;
 };
 
-export type Ambiguity = { phrase: string; readings: string[] };
+export type Ambiguity = { phrase: string };
 
 export type Correction = { meant: string; typed: string };
 
