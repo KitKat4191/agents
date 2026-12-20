@@ -224,6 +224,27 @@ export const register: Register = (on) => {
 		);
 	});
 
+	on("prompt.edit", async ($, e, next) => {
+		const result = await next(e);
+		probe($, {
+			event: "prompt.edit",
+			origin: e.origin.kind,
+			key: e.key?.key,
+			start: e.start,
+			end: e.end,
+			inserted: e.inputText.length,
+			length: result.text.length,
+		});
+
+		return result;
+	});
+
+	on("prompt.change", async ($, e, next) => {
+		probe($, { event: "prompt.change", origin: e.origin.kind, length: e.text.length });
+
+		return next(e);
+	});
+
 	on("ui.input", { element: "rewrite" }, async ($, e, next) => {
 		const pending = resubmitting;
 		if (e.kind !== "submit" || pending === undefined) return next(e);
@@ -399,6 +420,21 @@ async function reviewDraft($: EngineInterface, typed: string): Promise<void> {
 	if (!(await putInBox($, typed, rewritten.text, true))) {
 		await update($, awaitingReview, () => true);
 	}
+}
+
+const probed: Record<string, unknown>[] = [];
+let probeWrite = Promise.resolve();
+
+function probe($: EngineInterface, entry: Record<string, unknown>): void {
+	probed.push({ at: new Date().toISOString(), ...entry });
+	probeWrite = probeWrite
+		.then(async () => {
+			const { CLAUDE_PLUGIN_DATA: dataDir } = await $.process.hookEnv();
+			if (dataDir === undefined) return;
+			await $.fs.write(`${dataDir}/typing-probe.json.tmp`, `${JSON.stringify(probed)}\n`);
+			await $.fs.rename(`${dataDir}/typing-probe.json.tmp`, `${dataDir}/typing-probe.json`);
+		})
+		.catch(() => {});
 }
 
 async function recordPath($: EngineInterface, id: string): Promise<string> {
