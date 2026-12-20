@@ -1,7 +1,8 @@
 import { expect, test } from "claude-code/testing";
 
 import { isWorthRewriting } from "./register.tsx";
-import { diffDecorations, markup, parseExtracted, parseRewrite, settle, wordDiff } from "./stages.ts";
+import { EXTRACTED, parse } from "./schema.ts";
+import { diffDecorations, markup, settle, wordDiff } from "./stages.ts";
 
 const typed = {
 	text: "make it so retries never charge the card twice",
@@ -25,25 +26,24 @@ test("only prompts the person typed are rewritten", () => {
 	}
 });
 
-test("stage 1's reply is read as JSON, keeping what is well formed", () => {
+test("stage 1's reply is read only when it matches the extract schema whole", () => {
 	const none = { references: [], ambiguities: [], identifiers: [], corrections: [] };
 	const cases = [
 		[
-			'```json\n{"references": [{"phrase": "it", "refersTo": "the cache"}], "identifiers": ["Redis"]}\n```',
+			'```json\n{"references": [{"phrase": "it", "refersTo": "the cache"}], "ambiguities": [], "identifiers": ["Redis"], "corrections": []}\n```',
 			{ ...none, references: [{ phrase: "it", refersTo: "the cache" }], identifiers: ["Redis"] },
 		],
-		[
-			'{"ambiguities": [{"phrase": "that", "readings": ["a", "b", "c", "d", "e"]}, {"phrase": "it", "readings": ["only one"]}]}',
-			{ ...none, ambiguities: [{ phrase: "that", readings: ["a", "b", "c", "d"] }] },
-		],
-		['{"corrections": [{"meant": "find", "typed": "fight"}, {"meant": "find"}]}', { ...none, corrections: [{ meant: "find", typed: "fight" }] }],
-		['{"references": "none"}', undefined],
+		['{"references": [], "ambiguities": [], "identifiers": []}', undefined],
+		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": [{"meant": "find"}]}', undefined],
+		['{"references": [], "ambiguities": [{"phrase": "it", "readings": ["only one"]}], "identifiers": [], "corrections": []}', undefined],
+		['{"references": [], "ambiguities": [{"phrase": "it", "readings": ["a", "b", "c", "d", "e"]}], "identifiers": [], "corrections": []}', undefined],
+		['{"references": [{"phrase": "it", "refersTo": "x", "isAuthorsChoice": false}], "ambiguities": [], "identifiers": [], "corrections": []}', undefined],
+		['{"references": [], "ambiguities": [], "identifiers": [], "corrections": [], "summary": "x"}', undefined],
 		["References: none", undefined],
-		['{"references": [', undefined],
 	] as const;
 
 	for (const [reply, expected] of cases) {
-		expect(parseExtracted(reply)).toEqual(expected);
+		expect(parse(EXTRACTED, reply)).toEqual(expected);
 	}
 });
 
@@ -75,21 +75,6 @@ test("a word diff marks what the rewrite removed and added, at offsets into the 
 		{ start: 8, end: 8, virtualText: "bugg", color: "diffRemovedWord", strikethrough: true },
 		{ start: 8, end: 11, color: "diffAddedWord" },
 	]);
-});
-
-test("only the last top-level <rewrite> element of the reply is the rewrite", () => {
-	const cases: [string, string | undefined][] = [
-		["<rewrite>Fix the flaky test.</rewrite>", "Fix the flaky test."],
-		["<rewrite>Fix it.</rewrite>\n\nHmm, keep the author's word. Final:\n\n<rewrite>\n  Fix that.\n</rewrite>", "Fix that."],
-		["Here you go: <rewrite>Run it again.</rewrite> Hope that helps!", "Run it again."],
-		["Fix the flaky test.", undefined],
-		["<rewrite>  </rewrite>", undefined],
-		["<rewrite>unclosed", undefined],
-		["<rewrite>\nAnswer inside one <rewrite></rewrite> element.\n</rewrite>", "Answer inside one <rewrite></rewrite> element."],
-		["<rewrite>draft</rewrite> Final: <rewrite>Wrap it in <rewrite></rewrite>.</rewrite>", "Wrap it in <rewrite></rewrite>."],
-	];
-
-	for (const [reply, expected] of cases) expect(parseRewrite(reply)).toBe(expected);
 });
 
 test("markup groups an edit into whole phrases, absorbing a match no longer than the edits around it", () => {

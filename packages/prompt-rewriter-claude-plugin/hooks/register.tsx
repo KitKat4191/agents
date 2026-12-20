@@ -10,15 +10,14 @@ import type {
 import type { Extracted, Rating, Rewrite, Unrated } from "../types";
 import {
 	NOTHING_EXTRACTED,
-	parseRewrite,
 	diffDecorations,
 	markup,
 	extractPrompt,
-	parseExtracted,
-	rewritePrompt,
 	settle,
 	wordDiff,
 } from "./stages";
+import { REWRITE } from "./prompts.ts";
+import { EXTRACTED, REWRITTEN, parse } from "./schema.ts";
 
 const MODES = ["context", "replace", "fill", "paint", "band", "resubmit", "pause", "ask", "key", "off"] as const;
 type Mode = (typeof MODES)[number];
@@ -519,7 +518,7 @@ async function rewrite(
 		$.ui.log(`References skipped (${extracted.reason})`);
 	}
 
-	const parsed = extracted.isAnswered ? parseExtracted(extracted.text) : undefined;
+	const parsed = extracted.isAnswered ? parse(EXTRACTED, extracted.text) : undefined;
 	if (extracted.isAnswered && parsed === undefined) {
 		$.ui.log(`Extract unreadable: ${extracted.text}`, { to });
 	}
@@ -543,7 +542,9 @@ async function rewrite(
 	const completedAt = await $.clock.now();
 	const rewritten = await $.model.complete({
 		model: await $.session.model(),
-		prompt: rewritePrompt(text, references),
+		system: REWRITE,
+		prompt: JSON.stringify({ prompt: text, references }),
+		schema: REWRITTEN,
 		effort: "low",
 		timeoutMs: STAGE_TIMEOUT_MS,
 	});
@@ -554,7 +555,7 @@ async function rewrite(
 		return undefined;
 	}
 
-	const answer = parseRewrite(rewritten.text);
+	const answer = parse(REWRITTEN, rewritten.text)?.rewrite.trim() || undefined;
 	if (answer === undefined) {
 		$.ui.log(`No rewrite (unreadable reply: ${rewritten.text.slice(0, 200)})`);
 
