@@ -50,14 +50,14 @@ export const register: Register = (on) => {
 			const mode = parseMode(await $.store.get("mode"));
 			const debug = (await $.store.get("debug")) === true ? "on" : "off";
 
-			return { text: `Prompt rewriter: ${mode}, debug ${debug}` };
+			return { text: `mode ${mode}, debug ${debug}` };
 		}
 
 		if (asked === "debug") {
 			const isShown = (await $.store.get("debug")) !== true;
 			await $.store.set("debug", isShown);
 
-			return { text: `Prompt rewriter: debug ${isShown ? "on" : "off"}` };
+			return { text: `debug ${isShown ? "on" : "off"}` };
 		}
 
 		if (!MODES.some((mode) => mode === asked)) {
@@ -66,7 +66,7 @@ export const register: Register = (on) => {
 
 		await $.store.set("mode", asked);
 
-		return { text: `Prompt rewriter: ${asked}` };
+		return { text: `mode ${asked}` };
 	});
 
 	on("prompt.submit", async ($, e, next) => {
