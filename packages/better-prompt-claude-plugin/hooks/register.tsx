@@ -4,7 +4,7 @@ import type { ClientKeyEvent, EngineInterface, ModelEffort, ModelUsage, Register
 import type { Extracted, Rating, Rewrite } from "../types";
 import { REWRITE } from "./prompts.ts";
 import { EXTRACTED, parse } from "./schema.ts";
-import { NOTHING_EXTRACTED, extractPrompt, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
+import { NOTHING_EXTRACTED, applyPicks, extractPrompt, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
 import type { MarkupSegment } from "./stages.ts";
 
 const MIN_LENGTH = 12;
@@ -17,6 +17,13 @@ type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffo
 type Stages = { references?: Stage; rewrite: Stage };
 type Timed = Rewrite & { stages: Stages };
 type Taken = { id: string; rewrite: string };
+type Draft = {
+	extraction?: Extracted;
+	isRefreshing: boolean;
+	picks: Map<string, string | null>;
+	previous?: { prompt: string; rewrite: string };
+	stop: AbortController;
+};
 
 const suggestion = atom({ plugin: "better-prompt", key: "suggestion" } as const, null);
 
@@ -24,6 +31,11 @@ let typingGeneration = 0;
 let running: AbortController | undefined;
 let taken: Taken | undefined;
 const recentRewrites = new Map<string, Taken>();
+let draft = startDraft();
+
+function startDraft(): Draft {
+	return { isRefreshing: false, picks: new Map(), stop: new AbortController() };
+}
 
 export function isWorthSuggesting(draft: string): boolean {
 	return draft.trim().length >= MIN_LENGTH && !draft.trimStart().startsWith("/");
@@ -73,6 +85,8 @@ export const register: Register = (on) => {
 		taken = undefined;
 		typingGeneration++;
 		running?.abort();
+		draft.stop.abort();
+		draft = startDraft();
 		await update($, suggestion, () => null);
 
 		if (accepted !== undefined && isTyped(e.origin)) {
@@ -231,12 +245,11 @@ async function rateRewrite($: EngineInterface, id: string, rating: Rating, sent?
 	await save($, { ...record, rating, ...(sent === undefined ? {} : { sent }) });
 }
 
-async function rewrite(
+async function extract(
 	$: EngineInterface,
 	text: string,
 	signal: AbortSignal,
-	onPartial: (partial: string) => Promise<void>,
-): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
+): Promise<{ references: Extracted; stage?: Stage } | undefined> {
 	const stop = new AbortController();
 	signal.addEventListener("abort", () => stop.abort());
 	void $.clock.sleep(STAGE_TIMEOUT_MS, { signal: stop.signal }).then(
@@ -246,12 +259,12 @@ async function rewrite(
 	const forkedAt = await $.clock.now();
 	const extracted = await $.model.fork({ prompt: extractPrompt(text), effort: "low" }, { signal: stop.signal });
 	stop.abort();
-	const referencesStage =
+	if (signal.aborted) return undefined;
+
+	const stage =
 		"usage" in extracted
 			? { ms: (await $.clock.now()) - forkedAt, usage: extracted.usage, effort: extracted.effort }
 			: undefined;
-
-	if (signal.aborted) return undefined;
 	if (!extracted.isAnswered && extracted.reason !== "nothing-to-fork") {
 		$.ui.log(`References skipped (${extracted.reason})`);
 	}
@@ -260,28 +273,61 @@ async function rewrite(
 	if (extracted.isAnswered && parsed === undefined) {
 		$.ui.log(`Extract unreadable: ${extracted.text}`, { to: "debug" });
 	}
-	let references = parsed ?? NOTHING_EXTRACTED;
 
-	for (const ambiguity of references.ambiguities.slice(0, MAX_QUESTIONS)) {
-		$.ui.status("Better prompt: waiting for your pick…");
-		const reading = await $.ui
-			.ask(`What does "${ambiguity.phrase}" mean here?`, {
-				options: ambiguity.readings,
-				header: "Better prompt",
+	return { references: parsed ?? NOTHING_EXTRACTED, stage };
+}
+
+async function rewrite(
+	$: EngineInterface,
+	text: string,
+	signal: AbortSignal,
+	onPartial: (partial: string) => Promise<void>,
+): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
+	const current = draft;
+	let referencesStage: Stage | undefined;
+	let extraction = current.extraction;
+	if (extraction === undefined) {
+		const fresh = await extract($, text, signal);
+		if (fresh === undefined) return undefined;
+		({ references: extraction, stage: referencesStage } = fresh);
+		current.extraction = extraction;
+	} else if (!current.isRefreshing) {
+		current.isRefreshing = true;
+		void extract($, text, current.stop.signal)
+			.then((fresh) => {
+				if (fresh !== undefined) current.extraction = fresh.references;
 			})
-			.catch(() => undefined);
-		if (reading !== undefined && reading.trim() !== "") {
-			references = settle(references, ambiguity, reading.trim());
-		}
+			.catch(() => {})
+			.finally(() => {
+				current.isRefreshing = false;
+			});
+	}
+
+	let references = applyPicks(extraction, current.picks);
+	const unasked = references.ambiguities.filter((ambiguity) => !current.picks.has(ambiguity.phrase));
+	for (const ambiguity of unasked.slice(0, MAX_QUESTIONS)) {
+		$.ui.status("Better prompt: waiting for your pick…");
+		const reading = (
+			await $.ui
+				.ask(`What does "${ambiguity.phrase}" mean here?`, {
+					options: ambiguity.readings,
+					header: "Better prompt",
+				})
+				.catch(() => undefined)
+		)?.trim();
+		const isPicked = reading !== undefined && reading !== "";
+		current.picks.set(ambiguity.phrase, isPicked ? reading : null);
+		if (isPicked) references = settle(references, ambiguity, reading);
 	}
 	$.ui.status("Rewriting prompt…");
 	$.ui.log(`Extract: ${JSON.stringify(references)}`, { to: "debug" });
 
+	const previous = current.previous?.prompt === text ? undefined : current.previous;
 	const completedAt = await $.clock.now();
 	const stream = $.model.stream({
 		model: await $.session.model(),
 		system: REWRITE,
-		prompt: JSON.stringify({ prompt: text, references }),
+		prompt: JSON.stringify({ prompt: text, references, ...(previous === undefined ? {} : { previous }) }),
 		effort: "low",
 		timeoutMs: STAGE_TIMEOUT_MS,
 	}, { signal });
@@ -305,6 +351,8 @@ async function rewrite(
 
 		return undefined;
 	}
+
+	current.previous = { prompt: text, rewrite: answer };
 
 	return {
 		references,

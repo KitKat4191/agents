@@ -18,6 +18,14 @@ export function settle(extracted: Extracted, ambiguity: Ambiguity, reading: stri
 	};
 }
 
+export function applyPicks(extracted: Extracted, picks: ReadonlyMap<string, string | null>): Extracted {
+	return extracted.ambiguities.reduce((settled, ambiguity) => {
+		const reading = picks.get(ambiguity.phrase);
+
+		return typeof reading === "string" ? settle(settled, ambiguity, reading) : settled;
+	}, extracted);
+}
+
 export function recall<V>(cache: Map<string, V>, key: string): V | undefined {
 	const value = cache.get(key);
 	if (value !== undefined) {

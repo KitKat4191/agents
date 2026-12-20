@@ -2,7 +2,7 @@ import { expect, test } from "claude-code/testing";
 
 import { isAcceptKey, isTextChange, isWorthSuggesting } from "./register.tsx";
 import { EXTRACTED, parse } from "./schema.ts";
-import { markup, partialMarkup, recall, remember, settle } from "./stages.ts";
+import { applyPicks, markup, partialMarkup, recall, remember, settle } from "./stages.ts";
 
 test("only a draft long enough to rewrite, and not a slash command, gets a suggestion", () => {
 	const cases = [
@@ -126,4 +126,17 @@ test("a rewrite still being written strikes nothing it hasn't reached yet", () =
 		{ gap: "", kind: "changed", removed: "please", added: "" },
 		{ gap: " ", kind: "same", text: "fix the" },
 	]);
+});
+
+test("a refreshed extraction keeps the readings already picked, and leaves skipped ones open", () => {
+	const picked = { phrase: "the bucket", readings: ["logs bucket", "backups bucket"] };
+	const skipped = { phrase: "that one", readings: ["the PR", "the issue"] };
+	const refreshed = { references: [], ambiguities: [picked, skipped], identifiers: [], corrections: [] };
+
+	expect(applyPicks(refreshed, new Map([["the bucket", "logs bucket"], ["that one", null]]))).toEqual({
+		references: [{ phrase: "the bucket", refersTo: "logs bucket", isAuthorsChoice: true }],
+		ambiguities: [skipped],
+		identifiers: [],
+		corrections: [],
+	});
 });
