@@ -238,33 +238,24 @@ export const register: Register = (on) => {
 						onSubmit={send}
 					/>
 					<Text>
-						{markup(reviewing.typed, reviewing.rewrite).flatMap((segment, index) => {
-							if (segment.kind === "same") return [<Text key={`same-${index}`}>{segment.text}</Text>];
-
-							const removed = segment.removed.trim();
-							const added = segment.added.trim();
-							const edges = added === "" ? segment.removed : segment.added;
-
-							return [
-								edges.slice(0, edges.length - edges.trimStart().length),
-								...(removed === ""
-									? []
-									: [
+						{markup(reviewing.typed, reviewing.rewrite).flatMap((segment, index) => [
+							segment.gap,
+							...(segment.kind === "same"
+								? [<Text key={`same-${index}`}>{segment.text}</Text>]
+								: [
+										segment.removed === "" ? "" : (
 											<Text key={`removed-${index}`} color="error" strikethrough>
-												{removed}
-											</Text>,
-										]),
-								removed !== "" && added !== "" ? " " : "",
-								...(added === ""
-									? []
-									: [
+												{segment.removed}
+											</Text>
+										),
+										segment.removed !== "" && segment.added !== "" ? " " : "",
+										segment.added === "" ? "" : (
 											<Text key={`added-${index}`} backgroundColor="diffAddedDimmed">
-												{added}
-											</Text>,
-										]),
-								edges.slice(edges.trimEnd().length),
-							].filter((part) => part !== "");
-						})}
+												{segment.added}
+											</Text>
+										),
+									]),
+						].filter((part) => part !== ""))}
 					</Text>
 				</Box>
 			);

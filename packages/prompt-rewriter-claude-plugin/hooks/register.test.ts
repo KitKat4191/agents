@@ -92,13 +92,19 @@ test("only the last <rewrite> element of the reply is the rewrite", () => {
 
 test("markup groups an edit into whole phrases, absorbing a match no longer than the edits around it", () => {
 	expect(markup("please fix the bugg now", "fix the bug now")).toEqual([
-		{ kind: "changed", removed: "please ", added: "" },
-		{ kind: "same", text: "fix the " },
-		{ kind: "changed", removed: "bugg", added: "bug" },
-		{ kind: "same", text: " now" },
+		{ gap: "", kind: "changed", removed: "please", added: "" },
+		{ gap: " ", kind: "same", text: "fix the" },
+		{ gap: " ", kind: "changed", removed: "bugg", added: "bug" },
+		{ gap: " ", kind: "same", text: "now" },
 	]);
 	expect(markup("the cat sat on the mat today", "a dog sat by a rug today")).toEqual([
-		{ kind: "changed", removed: "the cat sat on the mat", added: "a dog sat by a rug" },
-		{ kind: "same", text: " today" },
+		{ gap: "", kind: "changed", removed: "the cat sat on the mat", added: "a dog sat by a rug" },
+		{ gap: " ", kind: "same", text: "today" },
+	]);
+	expect(markup("https://example.com/a.png\nit's too long right", "https://example.com/a.png\nIt's too long.")).toEqual([
+		{ gap: "", kind: "same", text: "https://example.com/a.png\n" },
+		{ gap: "", kind: "changed", removed: "it's", added: "It's" },
+		{ gap: " ", kind: "same", text: "too long" },
+		{ gap: " ", kind: "changed", removed: "right", added: "." },
 	]);
 });
