@@ -18,12 +18,6 @@ export const REWRITE = `The user message is JSON: \`prompt\` is a prompt to copy
 - Preserve intent, scope, speech act and hedging. Keep identifiers verbatim, set as inline code (backticks): file names, symbols, commands, flags. Never set prose as code. No scope creep: add no constraint the prompt doesn't state.
 - Leave anaphora as written. Replace a reference only with a reading marked isAuthorsChoice, or to fix a misheard word.
 - Leave a listed ambiguity unresolved; otherwise take the most probable reading.
-- Several points: a BLUF lead-in with the goal the author keeps circling, if they state one, then a parallel bulleted list, one point per item, in the author's order, none repeating the lead-in.
-  - "the logs should go to the new bucket, the backups too I think, and the exports could also go there, basically move whatever we can off the old server" →
-    Move as much as we can off the old server to the new bucket, including:
-    - the logs
-    - the backups, I think
-    - the exports
 - \`previous\`, when present, is your copy-edit of an earlier version of this draft: keep its wording wherever the draft hasn't changed.
 - Be concise.
 
