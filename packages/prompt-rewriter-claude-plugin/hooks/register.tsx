@@ -7,8 +7,8 @@ import type {
 	Register,
 } from "claude-code";
 
-import type { Rating, Rewrite } from "../types";
-import { EXTRACT, REWRITE } from "./prompts";
+import type { Extracted, Rating, Rewrite } from "../types";
+import { NOTHING_EXTRACTED, extractPrompt, parseExtracted, rewritePrompt, settle } from "./stages";
 
 const MODES = ["context", "replace", "off"] as const;
 type Mode = (typeof MODES)[number];
@@ -16,13 +16,10 @@ type Mode = (typeof MODES)[number];
 const MIN_LENGTH = 12;
 const STAGE_TIMEOUT_MS = 30_000;
 const MAX_QUESTIONS = 1;
-const AMBIGUOUS_LINE = /^\s*(?:-\s*)?ambiguous:\s*"(.+?)"\s*→\s*(.+?)\s*$/;
 
 type Stage = { ms: number; usage: ModelUsage; model?: string; effort?: ModelEffort };
 type Stages = { references?: Stage; rewrite: Stage };
 type Timed = Rewrite & { stages: Stages };
-
-export type Ambiguity = { line: string; phrase: string; readings: string[] };
 
 const unrated = atom({ plugin: "prompt-rewriter", key: "unrated" } as const, null);
 
@@ -30,34 +27,6 @@ export function isWorthRewriting(e: PromptSubmitInput): boolean {
 	const isTyped = e.origin.kind === "composer" || e.origin.kind === "bridge";
 
 	return isTyped && !e.command && !e.isMeta && e.text.trim().length >= MIN_LENGTH;
-}
-
-export function extractPrompt(text: string): string {
-	return `${EXTRACT}\n\n<newest-message>\n${text}\n</newest-message>`;
-}
-
-export function rewritePrompt(text: string, references: string): string {
-	return `${REWRITE}\n\n<references>\n${references}\n</references>\n\n<prompt>\n${text}\n</prompt>`;
-}
-
-export function ambiguitiesIn(references: string): Ambiguity[] {
-	return references.split("\n").flatMap((line) => {
-		const [, phrase, readingList] = AMBIGUOUS_LINE.exec(line) ?? [];
-		if (phrase === undefined || readingList === undefined) return [];
-		const readings = readingList
-			.split("|")
-			.map((reading) => reading.trim())
-			.filter((reading) => reading !== "");
-
-		return readings.length >= 2 ? [{ line, phrase, readings: readings.slice(0, 4) }] : [];
-	});
-}
-
-export function settle(references: string, ambiguity: Ambiguity, reading: string): string {
-	return references.replace(
-		ambiguity.line,
-		`- "${ambiguity.phrase}" → ${reading} (the author's choice)`,
-	);
 }
 
 function parseMode(value: unknown): Mode {
@@ -181,7 +150,7 @@ async function rateRewrite($: EngineInterface, id: string, rating: Rating): Prom
 async function rewrite(
 	$: EngineInterface,
 	text: string,
-): Promise<{ references: string; text: string; stages: Stages } | undefined> {
+): Promise<{ references: Extracted; text: string; stages: Stages } | undefined> {
 	const stop = new AbortController();
 	void $.clock.sleep(STAGE_TIMEOUT_MS, { signal: stop.signal }).then(
 		() => stop.abort(),
@@ -199,9 +168,13 @@ async function rewrite(
 		$.ui.log(`References skipped (${extracted.reason})`);
 	}
 
-	let references = extracted.isAnswered ? extracted.text.trim() : "none";
+	const parsed = extracted.isAnswered ? parseExtracted(extracted.text) : undefined;
+	if (extracted.isAnswered && parsed === undefined) {
+		$.ui.log(`References unreadable:\n${extracted.text}`, { to: "debug" });
+	}
+	let references = parsed ?? NOTHING_EXTRACTED;
 
-	for (const ambiguity of ambiguitiesIn(references).slice(0, MAX_QUESTIONS)) {
+	for (const ambiguity of references.ambiguities.slice(0, MAX_QUESTIONS)) {
 		$.ui.status("Prompt rewriter: waiting for your pick…");
 		const reading = await $.ui
 			.ask(`What does "${ambiguity.phrase}" mean here?`, {
@@ -214,7 +187,7 @@ async function rewrite(
 		}
 	}
 	$.ui.status("Rewriting prompt…");
-	$.ui.log(`References:\n${references}`, { to: "debug" });
+	$.ui.log(`References:\n${JSON.stringify(references, null, 2)}`, { to: "debug" });
 
 	const completedAt = await $.clock.now();
 	const rewritten = await $.model.complete({
