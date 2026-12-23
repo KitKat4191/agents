@@ -1,6 +1,7 @@
 import { expect, test } from "claude-code/testing";
+import type { EngineCall } from "claude-code/testing";
 
-import { isAcceptKey, isTextChange, isWorthSuggesting } from "./register.tsx";
+import { isAcceptKey, isDraftSent, isTextChange, isWorthSuggesting } from "./register.tsx";
 import { parseEntities } from "./schema.ts";
 import { continueWith, findsSomethingNew, markup, partialMarkup, recall, remember } from "./stages.ts";
 
@@ -142,3 +143,38 @@ test("a refreshed extraction counts as new only when it covers a phrase the used
 	expect(findsSomethingNew(used, nowAmbiguous)).toBe(true);
 });
 
+test("sending an earlier message leaves the draft being typed alone", () => {
+	const cases = [
+		["fix the retry logic", "fix the retry logic", true],
+		["fix the retry logic ", "<context>a page</context>\nfix the retry logic", true],
+		["", "fix the retry logic", true],
+		["now rename the module", "fix the retry logic", false],
+	] as const;
+
+	for (const [box, sent, expected] of cases) {
+		expect(isDraftSent(box, sent)).toBe(expected);
+	}
+});
+
+test("a message queued mid-turn takes its suggestion with it, and going out later spares the next one", async ($, on) => {
+	const shown = { isComplete: true, isStale: false, id: "1", typed: "fix teh retries", rewrite: "Fix the retries." };
+	let stored: unknown = shown;
+	on("state.get", () => ({ value: { value: stored, version: 1 } }));
+	on("state.set", (_, e) => {
+		stored = e.value;
+
+		return { value: { isSet: true, version: 2 } };
+	});
+	on("process.hookEnv", () => ({ value: {} }));
+	on("prompt.read", () => ({ value: { text: "now rename the module", cursor: 21 } }));
+	on("prompt.change", (_, e) => ({ text: e.text }));
+	on("prompt.submit", (_, e) => ({ text: e.text }));
+
+	const prompt = $.prompt as typeof $.prompt & { change: EngineCall<"prompt.change"> };
+	await prompt.change({ text: "", cursor: 0, origin: { kind: "clear" } });
+	expect(stored).toBe(null);
+
+	stored = shown;
+	await $.prompt.submit({ text: "fix teh retries", wait: false, origin: { kind: "composer" } });
+	expect(stored).toEqual(shown);
+});

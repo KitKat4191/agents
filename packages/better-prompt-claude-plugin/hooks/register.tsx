@@ -50,6 +50,10 @@ export function isTextChange(edit: { start: number; end: number; inputText: stri
 	return edit.inputText !== "" || edit.start !== edit.end;
 }
 
+export function isDraftSent(box: string, sent: string): boolean {
+	return sent.includes(box.trim());
+}
+
 function isTyped(origin: { kind: string }): boolean {
 	return origin.kind === "composer" || origin.kind === "bridge";
 }
@@ -78,14 +82,17 @@ export const register: Register = (on) => {
 		return result;
 	});
 
+	on("prompt.change", async ($, e, next) => {
+		if (e.text === "") await endDraft($);
+
+		return next(e);
+	});
+
 	on("prompt.submit", async ($, e, next) => {
+		const box = (await $.prompt.read()).text;
 		const accepted = taken;
 		taken = undefined;
-		typingGeneration++;
-		running?.abort();
-		draft.stop.abort();
-		draft = startDraft();
-		await update($, suggestion, () => null);
+		if (isDraftSent(box, e.text)) await endDraft($);
 
 		if (accepted !== undefined && isTyped(e.origin)) {
 			const isUnchanged = e.text.trim() === accepted.rewrite.trim();
@@ -125,6 +132,14 @@ export const register: Register = (on) => {
 		);
 	});
 };
+
+async function endDraft($: EngineInterface): Promise<void> {
+	typingGeneration++;
+	running?.abort();
+	draft.stop.abort();
+	draft = startDraft();
+	await update($, suggestion, () => null);
+}
 
 function changeMarkup(
 	Text: ReturnType<EngineInterface["ui"]["resolve"]>["Text"],
