@@ -83,6 +83,7 @@ export const register: Register = (on) => {
 	});
 
 	on("prompt.change", async ($, e, next) => {
+		await logBox($, { event: "prompt.change", origin: e.origin.kind, length: e.text.length });
 		if (e.text === "") await endDraft($);
 
 		return next(e);
@@ -90,6 +91,7 @@ export const register: Register = (on) => {
 
 	on("prompt.submit", async ($, e, next) => {
 		const box = (await $.prompt.read()).text;
+		await logBox($, { event: "prompt.submit", origin: e.origin.kind, length: e.text.length, box: box.length });
 		const accepted = taken;
 		taken = undefined;
 		if (isDraftSent(box, e.text)) await endDraft($);
@@ -139,6 +141,15 @@ async function endDraft($: EngineInterface): Promise<void> {
 	draft.stop.abort();
 	draft = startDraft();
 	await update($, suggestion, () => null);
+}
+
+async function logBox($: EngineInterface, entry: Record<string, unknown>): Promise<void> {
+	const { CLAUDE_PLUGIN_DATA: dataDir } = await $.process.hookEnv();
+	if (dataDir === undefined) return;
+	const path = `${dataDir}/box.jsonl`;
+	const earlier = await $.fs.read(path).catch(() => "");
+	const line = JSON.stringify({ at: new Date(await $.clock.now()).toISOString(), ...entry });
+	await $.fs.write(path, `${earlier}${line}\n`).catch(() => {});
 }
 
 function changeMarkup(
