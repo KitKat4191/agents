@@ -11,7 +11,7 @@ test("only a draft long enough to rewrite, and not a slash command, gets a sugge
 		["can you fix it", true],
 		["yes, do it", false],
 		["   yes, do it      ", false],
-		["/better-prompt something long enough", false],
+		["/prompt-suggestions something long enough", false],
 		["  /review this whole branch please", false],
 	] as const;
 

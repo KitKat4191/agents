@@ -1,6 +1,6 @@
 {
 	"$schema": "https://schemastore.org/claude-code-plugin-manifest.json",
-	"name": "better-prompt",
+	"name": "prompt-suggestions",
 	"version": "0.2.0",
 	"description": "Suggests a sharper version of your prompt when you pause typing, in its domain's precise terms; Accept or the up arrow takes it",
 	"author": {

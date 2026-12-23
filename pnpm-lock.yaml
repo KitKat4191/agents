@@ -18,7 +18,7 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
 
-  packages/better-prompt-claude-plugin:
+  packages/prompt-suggestions-claude-plugin:
     devDependencies:
       typescript:
         specifier: 7.0.2

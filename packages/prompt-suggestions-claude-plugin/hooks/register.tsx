@@ -23,7 +23,7 @@ type Draft = {
 	stop: AbortController;
 };
 
-const suggestion = atom({ plugin: "better-prompt", key: "suggestion" } as const, null);
+const suggestion = atom({ plugin: "prompt-suggestions", key: "suggestion" } as const, null);
 
 let typingGeneration = 0;
 let running: AbortController | undefined;

@@ -1,15 +1,15 @@
 {
 	"$schema": "https://json.schemastore.org/claude-code-marketplace.json",
 	"name": "agents",
-	"description": "The Claude Code plugins of agents: better-prompt.",
+	"description": "The Claude Code plugins of agents: prompt-suggestions.",
 	"owner": {
 		"name": "Aries Clark",
 		"url": "https://github.com/ariesclark"
 	},
 	"plugins": [
 		{
-			"name": "better-prompt",
-			"source": "./packages/better-prompt-claude-plugin"
+			"name": "prompt-suggestions",
+			"source": "./packages/prompt-suggestions-claude-plugin"
 		}
 	]
 }

@@ -16,7 +16,7 @@ real file the agent reads on demand, beside a scratch directory of its own.
 | [`codemode-mcp`](packages/codemode-mcp) | The MCP server that runs the code and serves the `code` tool |
 | [`codemode-claude-plugin`](packages/codemode-claude-plugin) | The Claude Code plugin: its manifest registers the MCP server, its hooks module draws the tool's row |
 
-Better prompt. Pause while typing a prompt and a sharper version of it appears above the prompt box,
+Prompt suggestions. Pause while typing a prompt and a sharper version of it appears above the prompt box,
 put into its domain's precise terms: a fork of the session names what its words point to, a fresh
 completion streams the rewrite from that alone, drawn as a diff against your draft. Accept, or the up
 arrow at the end of the draft, takes it. Each rewrite is saved, rated by what you send: taken
@@ -24,7 +24,7 @@ unchanged is good, edited is bad with your edit kept, so live use becomes the te
 
 | | |
 | --- | --- |
-| [`better-prompt-claude-plugin`](packages/better-prompt-claude-plugin) | The Claude Code plugin: suggests on a half-second pause, Accept or the up arrow takes the suggestion; rewrites are saved under the plugin's data folder |
+| [`prompt-suggestions-claude-plugin`](packages/prompt-suggestions-claude-plugin) | The Claude Code plugin: suggests on a half-second pause, Accept or the up arrow takes the suggestion; rewrites are saved under the plugin's data folder |
 
 ```sh
 pnpm install && pnpm -r build && pnpm -r test
